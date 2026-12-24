@@ -16,9 +16,14 @@ Element {
 
     element_name: "Query"
 
+    // Whether the last verification decided this query
+    readonly property bool decided: hgt_game.results_valid && (model.result == "true" || model.result == "false")
+    // Whether the last verification could not decide this query
+    readonly property bool inconclusive: hgt_game.results_valid && model.result != "" && !decided
+
     remove: function() {
         hgt_models.queries.removeRow(index);
-        verified = false;
+        hgt_game.results_valid = false;
     }
 
     elementContent: [
@@ -58,27 +63,7 @@ Element {
 
                 Connections {
                     target: hgt_game
-                    function onAgentRenamed(index, name) {
-                        query_formula_field.textChanged();
-                        query_formula_field.editingFinished();
-                    }
-                    function onAgentRemoved(name) {
-                        query_formula_field.textChanged();
-                        query_formula_field.editingFinished();
-                    }
-                    function onLocationRenamed(index, name) {
-                        query_formula_field.textChanged();
-                        query_formula_field.editingFinished();
-                    }
-                    function onLocationRemoved(name) {
-                        query_formula_field.textChanged();
-                        query_formula_field.editingFinished();
-                    }
-                    function onVariableRenamed(index, name) {
-                        query_formula_field.textChanged();
-                        query_formula_field.editingFinished();
-                    }
-                    function onVariableRemoved(index) {
+                    function onNamesChanged() {
                         query_formula_field.textChanged();
                         query_formula_field.editingFinished();
                     }
@@ -89,9 +74,20 @@ Element {
                 id: query_verified_checkmark
                 height: parent.height
                 width: height
-                checked: model.verified
-                enabled: verified
+                checked: model.result == "true"
+                enabled: query_frame.decided
             }
+
+        },
+
+        Label {
+
+            parent: query_frame.column
+            width: parent.width
+            visible: query_frame.inconclusive
+            text: qsTr("Inconclusive, " + model.result)
+            color: Material.color(Material.Orange)
+            wrapMode: Text.WordWrap
 
         }
 

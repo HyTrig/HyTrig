@@ -18,6 +18,8 @@ Rectangle {
     property alias model: elements.model
     property alias delegate: elements.delegate
     property alias cellWidth: elements.cellWidth
+    // Optional items displayed in a row between the title and the elements
+    property list<Item> toolbar: []
 
     color: Material.background
     border.width: 2
@@ -61,10 +63,20 @@ Rectangle {
 
         }
 
+        Row {
+
+            id: toolbar_row
+            visible: toolbar.length > 0
+            leftPadding: 20
+            spacing: 10
+            children: toolbar
+
+        }
+
         Item {
 
             width: parent.width
-            height: parent.height - title_row.height - parent.spacing
+            height: parent.height - title_row.height - parent.spacing - (toolbar_row.visible ? toolbar_row.height + parent.spacing : 0)
 
             // Grid view displaying the elements in the tab
             GridView {
@@ -75,8 +87,22 @@ Rectangle {
                 anchors.rightMargin: grid_scrollBar.width + grid_scrollBar.anchors.margins
                 clip: true
                 cellWidth: 350
-                cellHeight: currentItem ? currentItem.height : 0
+                // All cells are as high as the highest element created so far, so no element overlaps the next row
+                cellHeight: Math.max(tallest, currentItem ? currentItem.height : 0)
                 currentIndex: 0
+
+                property real tallest: 0
+
+                // Called by elements when they are created or change their height
+                function fit(height) {
+                    if (height > tallest) {
+                        tallest = height;
+                    }
+                }
+
+                onModelChanged: {
+                    tallest = 0;
+                }
 
                 remove: Transition {
                     ParallelAnimation {

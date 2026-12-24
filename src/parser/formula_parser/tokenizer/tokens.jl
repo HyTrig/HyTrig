@@ -20,7 +20,6 @@ This file contains all token definitions needed to convert a string into an arra
 - `BooleanToken`: Token for all boolean values.
 - `StateConstantToken`: Token for deadlocks.
 - `QuantifierToken`: Token for quantifier keywords.
-- `StateUnaryOperatorToken`: Token for unary operations on states.
 - `StateBinaryOperatorToken`: Token for binary operations on states.
 - `ConstraintUnaryOperatorToken`: Token for unary operations on constraints.
 - `ConstraintBinaryOperatorToken`: Token for binary operations on constraints.
@@ -56,7 +55,7 @@ The types are hierarchically ordered as follows:
 
 export Token, KeywordToken, OperatorToken, SeparatorToken, EmptyListToken, CustomToken, NumericToken
 export AgentToken, StateConstantToken, QuantifierToken
-export LocationToken, StateUnaryOperatorToken, StateBinaryOperatorToken
+export LocationToken, StateBinaryOperatorToken
 export BooleanToken, ConstraintUnaryOperatorToken, ConstraintBinaryOperatorToken, ConstraintCompareToken
 export VariableToken, ExpressionUnaryOperatorToken, ExpressionBinaryOperatorToken, ExpressionUnBinaryOperatorToken, ExpressionBinaryFunctionToken
 export to_string
@@ -188,19 +187,6 @@ A token for state constants like `deadlock`.
 Create a StateConstantToken of type `type`.
 """
 struct StateConstantToken <: KeywordToken
-    type::String
-end
-
-"""
-    StateUnaryOperatorToken <: OperatorToken
-
-A token for unary operators on states.
-
-    StateUnaryOperatorToken(type::String)
-
-Create a StateUnaryOperatorToken of type `type`.
-"""
-struct StateUnaryOperatorToken <: OperatorToken
     type::String
 end
 

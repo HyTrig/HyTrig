@@ -1,0 +1,89 @@
+{
+  "game_type": "PHG",
+  "description": "A robot moves on a corridor 0 <= x <= 4 with battery b. In right it moves right at a speed in [1, 2], in left it moves left at a speed in [1, 2]; in both the battery drains at a rate in [-1, -0.5] and must stay >= 0. It turns at the walls (x = 4 and x = 0) and may park from left when x <= 1. The robot starts in right with 0 <= x <= 1 and a full battery (b = 10). Minimum time: any moves = 2 consecutive moves take at least min_time = 1.5. Take any 2 consecutive moves from any state that satisfies the invariant. No edge resets x, and the guard and the source invariant fix x after the first move: bounce (x >= 4 in right) leaves x = 4, turn (x <= 0 in left) leaves x = 0, and park ends in dock, which has no outgoing edge. After bounce the second move leaves left from x = 4 and needs x <= 0 (turn) or x <= 1 (park); x falls at speed at most 2, so it takes at least 1.5. After turn the second move leaves right from x = 0 and needs x >= 4 (bounce), which takes at least 2.",
+  "agents": [
+    {
+      "name": "Robot"
+    }
+  ],
+  "actions": [
+    {
+      "name": "bounce"
+    },
+    {
+      "name": "turn"
+    },
+    {
+      "name": "park"
+    }
+  ],
+  "variables": [
+    {
+      "name": "x",
+      "constraint": "0 <= x && x <= 1"
+    },
+    {
+      "name": "b",
+      "constraint": "b == 10"
+    }
+  ],
+  "locations": [
+    {
+      "name": "right",
+      "initial": true,
+      "invariant": "0 <= x && x <= 4 && b >= 0",
+      "flow": "(1 <= x && x <= 2) && (-1 <= b && b <= -0.5)"
+    },
+    {
+      "name": "left",
+      "initial": false,
+      "invariant": "0 <= x && x <= 4 && b >= 0",
+      "flow": "(-2 <= x && x <= -1) && (-1 <= b && b <= -0.5)"
+    },
+    {
+      "name": "dock",
+      "initial": false,
+      "invariant": "true",
+      "flow": "true"
+    }
+  ],
+  "edges": [
+    {
+      "source": "right",
+      "target": "left",
+      "agent": "Robot",
+      "action": "bounce",
+      "guard": "x >= 4",
+      "jump": "true"
+    },
+    {
+      "source": "left",
+      "target": "right",
+      "agent": "Robot",
+      "action": "turn",
+      "guard": "x <= 0",
+      "jump": "true"
+    },
+    {
+      "source": "left",
+      "target": "dock",
+      "agent": "Robot",
+      "action": "park",
+      "guard": "x <= 1 && b >= 2",
+      "jump": "true"
+    }
+  ],
+  "queries": [
+    {
+      "formula": "<<Robot>> F dock"
+    },
+    {
+      "formula": "<<Robot>> F (dock && b >= 5)"
+    }
+  ],
+  "termination_conditions": {
+    "time_bound": "6",
+    "min_time": "1.5",
+    "moves": "2"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "game_type": "PHG",
+  "description": "Translation of Examples.clockGame from Stronger_Decidability_Results: one location, one clock x with rate exactly 1, and a loop that waits until x >= 1 and then resets x to 0. As in Lean, the initial valuation is x = 0. Minimum time: any moves = 2 consecutive moves take at least min_time = 1. Take any 2 consecutive moves from any state that satisfies the invariant (true, so x may have any value). The first move ends with the reset, so x = 0 after it, whatever x was before. The second move starts at x = 0, x grows at rate exactly 1, and its guard needs x >= 1, so its delay is at least 1. Hence the 2 moves take at least 1 time unit. There is no cycle bound: from x >= 1 the loop returns to its location in zero time (Lean clockGame_no_cycle_bound), so this game satisfies the run condition but not the cycle condition.",
+  "agents": [
+    {
+      "name": "C"
+    }
+  ],
+  "actions": [
+    {
+      "name": "tick"
+    }
+  ],
+  "variables": [
+    {
+      "name": "x",
+      "constraint": "x == 0"
+    }
+  ],
+  "locations": [
+    {
+      "name": "loop",
+      "initial": true,
+      "invariant": "true",
+      "flow": "x == 1"
+    }
+  ],
+  "edges": [
+    {
+      "source": "loop",
+      "target": "loop",
+      "agent": "C",
+      "action": "tick",
+      "guard": "x >= 1",
+      "jump": "x' == 0"
+    }
+  ],
+  "queries": [
+    {
+      "formula": "<<C>> F loop"
+    },
+    {
+      "formula": "<<C>> F (loop && x >= 2)"
+    }
+  ],
+  "termination_conditions": {
+    "time_bound": "3",
+    "min_time": "1",
+    "moves": "2"
+  }
+}

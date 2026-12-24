@@ -2,8 +2,10 @@
 
 Usage:
     python gen_highway.py [--cars N] [--lanes M] [--seed S]
+                          [--max-steps N] [--time-bound T] [--out FILE]
 
-Defaults: 4 cars, 6 lanes, random seed.
+Defaults: 4 cars, 6 lanes, random seed, 15 steps, time bound 90. The seed is printed,
+so that an instance can be generated again. The examples use the seed 10.
 
 Lane centers are y in {10, 20, ..., M*10} (lanes are 10 wide).
 The continuous lateral dynamics use a quintic (min-jerk) lane-change profile
@@ -23,14 +25,28 @@ import json
 import random
 import argparse
 from collections import OrderedDict, defaultdict
+from pathlib import Path
 
-TIME_LIMIT = 90
-MAX_STEPS = 15
-NUM_CARS  = 12
-NUM_LANES = 6
-SEEDS = 10
+parser = argparse.ArgumentParser(description="Generate a parameterised highway HGT instance.")
+parser.add_argument("--cars", type=int, default=4, help="number of cars (default: 4)")
+parser.add_argument("--lanes", type=int, default=6, help="number of lanes (default: 6)")
+parser.add_argument("--seed", type=int, help="seed of the initial placement (default: random)")
+parser.add_argument("--max-steps", type=int, default=15, help="maximum number of actions (default: 15)")
+parser.add_argument("--time-bound", type=int, default=90, help="time bound in seconds (default: 90)")
+parser.add_argument("--out", help="output file (default: a file in examples/hgt/highway named after the options)")
+args = parser.parse_args()
+if args.cars < 2 or args.lanes < 1:
+    parser.error("at least 2 cars and 1 lane are required")
+if args.max_steps < 0 or args.time_bound < 0:
+    parser.error("step and time bounds must be nonnegative")
 
-random.seed(SEEDS)
+TIME_LIMIT = args.time_bound
+MAX_STEPS = args.max_steps
+NUM_CARS  = args.cars
+NUM_LANES = args.lanes
+SEED = random.randrange(10**6) if args.seed is None else args.seed
+
+random.seed(SEED)
 
 CARS = [f"C_{i}" for i in range(1, NUM_CARS + 1)]
 
@@ -50,7 +66,7 @@ DY_HIT = 5   # lateral collision threshold (lanes overlap)
 DX_HIT = 2   # longitudinal collision threshold
 
 # ---------------------------------------------------------------- safe init
-# Distinct speeds in [VMIN, VMAX) with 0.5-unit steps.
+# Distinct speeds in [VMIN, VMAX) with 0.2-unit steps.
 # We stay strictly below VMAX because acc starts at +ACC (positive), and
 # vx = VMAX with acc > 0 would fire the Vmax trigger immediately.
 speed_pool = [round(VMIN + 0.2 * k, 1)
@@ -59,7 +75,7 @@ speed_pool = [round(VMIN + 0.2 * k, 1)
 if NUM_CARS > len(speed_pool):
     raise SystemExit(
         f"Cannot assign {NUM_CARS} distinct speeds from {len(speed_pool)} candidates "
-        f"(VMIN={VMIN}, VMAX={VMAX}, step=0.5). Reduce --cars or widen the speed range."
+        f"(VMIN={VMIN}, VMAX={VMAX}, step=0.2). Reduce --cars or widen the speed range."
     )
 
 speeds = random.sample(speed_pool, NUM_CARS)
@@ -217,7 +233,7 @@ coalition = ", ".join(CARS)
 #     goal_x = int(INIT[i]["x"]) + VMAX * 5
 #     queries.append({"formula": f"<<{coalition}>> F (x_{i} >= {goal_x})"})
 
-queries = [{"formula": f"<<{coalition}>> F " + " && ".join(f"(x_{i} >= {int(INIT[i]['x']) + VMAX * 5})" for i in CARS)}]
+queries = [{"formula": f"<<{coalition}>> F " + " && ".join(f"(x_{i} >= {int(INIT[i]['x']) + GOAL})" for i in CARS)}]
 
 # ---------------------------------------------------------------- termination
 collision = " || ".join(
@@ -264,13 +280,15 @@ game = OrderedDict([
     ("termination_conditions", termination),
 ])
 
-out = f"examples/hgt/highway/highway_{NUM_CARS}-cars_{NUM_LANES}-lanes.json"
+suffix = "" if TIME_LIMIT == parser.get_default("time_bound") else f"_{TIME_LIMIT}-sec"
+examples = Path(__file__).resolve().parent.parent / "hgt" / "highway"
+out = Path(args.out) if args.out else examples / f"highway_{NUM_CARS}-cars_{NUM_LANES}-lanes{suffix}.json"
 with open(out, "w") as f:
     json.dump(game, f, indent=4)
     f.write("\n")
 
 print("Wrote:", out)
-print(f"  seed:      {SEEDS}")
+print(f"  seed:      {SEED}")
 print(f"  cars:      {NUM_CARS}  {CARS}")
 print(f"  lanes:     {NUM_LANES}")
 print()

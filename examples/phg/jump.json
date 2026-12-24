@@ -1,0 +1,54 @@
+{
+  "game_type": "PHG",
+  "agents": [
+    {
+      "name": "A"
+    }
+  ],
+  "actions": [
+    {
+      "name": "go"
+    }
+  ],
+  "variables": [
+    {
+      "name": "x",
+      "constraint": "x == 0"
+    }
+  ],
+  "locations": [
+    {
+      "name": "start",
+      "initial": true,
+      "invariant": "true",
+      "flow": "x == 1"
+    },
+    {
+      "name": "goal",
+      "initial": false,
+      "invariant": "true",
+      "flow": "x == 0"
+    }
+  ],
+  "edges": [
+    {
+      "source": "start",
+      "target": "goal",
+      "agent": "A",
+      "action": "go",
+      "guard": "x^2 >= 1",
+      "jump": "x' == x^2 + 1/3"
+    }
+  ],
+  "queries": [
+    {
+      "formula": "<<A>> F (goal && x == 4/3)"
+    },
+    {
+      "formula": "<<>> G !goal"
+    }
+  ],
+  "termination_conditions": {
+    "time_bound": "2"
+  }
+}

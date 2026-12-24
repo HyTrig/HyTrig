@@ -34,13 +34,25 @@ Usage (CLI):
         --target-points 3 \\
         --triggers 1 0.5 0.25 \\
         --out my_volleyball.json
+
+Two teams of four players with chosen speeds, targets and positions:
+
+    python generate_volleyball.py \\
+        --players-per-team 4 --target-points 7 --triggers 0.5 \\
+        --player-speeds 2.5 2.5 2 2 2.5 2.5 2 2 \\
+        --targets-team1 12,2 12,7 13,4.5 16,1 16,8 13,1 13,8 \\
+        --targets-team2 1,4.5 4,1 4,8 8,3 8,6 1,1 1,8 \\
+        --player-positions 7,2 7,7 4,2 4,7 16,2 16,7 11,2 11,7 \\
+        --ball-position 7,2,2 \\
+        --out volleyball_4-players-7-points-1-triggers.json
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import string
+import math
+from decimal import Decimal
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -101,9 +113,15 @@ def _fmt(value: float) -> str:
     if isinstance(value, bool):
         return str(int(value))
     f = float(value)
+    if not math.isfinite(f):
+        raise ValueError("game parameters must be finite")
     if f.is_integer():
         return str(int(f))
-    return ("%g" % f)
+    # HGT formulas require ordinary decimal notation, including for small thresholds.
+    text = "%g" % f
+    if "e" in text:
+        return format(Decimal(text), "f")
+    return text
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +218,6 @@ def _build_triggers(
     team1_names: Sequence[str],
     team2_names: Sequence[str],
     trigger_radii: Sequence[float],
-    num_targets: int,
     field_length: float,
 ) -> list[dict]:
     nt1 = len(team1_names)
@@ -208,7 +225,6 @@ def _build_triggers(
     triggers: list[dict] = []
 
     for team_idx, names in enumerate((team1_names, team2_names), start=1):
-        own_targets_team = team_idx
         if team_idx == 1:
             hitter_cond = f"hitter >= {nt1 + 1}"
         else:
@@ -226,16 +242,13 @@ def _build_triggers(
                 "agent": name,
                 "trigger": f"{hitter_cond} && x == {_fmt(half)}",
             })
-            target_terms = [
-                (
-                    f"(p{i + 1}_{own_targets_team}_x - {name}_x)^2 + "
-                    f"(p{i + 1}_{own_targets_team}_y - {name}_y)^2 <= 0.1"
-                )
-                for i in range(num_targets)
-            ]
+            # The throw jump records the selected incoming target.
             triggers.append({
                 "agent": name,
-                "trigger": " || ".join(target_terms),
+                "trigger": (
+                    f"{hitter_cond} && (target_x - {name}_x)^2 + "
+                    f"(target_y - {name}_y)^2 <= 0.1"
+                ),
             })
     return triggers
 
@@ -376,14 +389,21 @@ def _build_edges(
                     ),
                 })
 
-            edges.append({
-                "guard": "",
-                "source": opp_throw_loc,
-                "action": "move",
-                "target": prep_loc,
-                "agent": name,
-                "jump": _move_jump(var_names=var_names, mover_name=name),
-            })
+            # Complementary guards keep the move unique and avoid normalizing
+            # a zero displacement when the receiver is already in position.
+            at_target = f"target_x == {name}_x && target_y == {name}_y"
+            for guard, jump in (
+                (at_target, _stop_jump(var_names=var_names, stopper_name=name)),
+                (f"!({at_target})", _move_jump(var_names=var_names, mover_name=name)),
+            ):
+                edges.append({
+                    "guard": guard,
+                    "source": opp_throw_loc,
+                    "action": "move",
+                    "target": prep_loc,
+                    "agent": name,
+                    "jump": jump,
+                })
 
             edges.append({
                 "guard": f"dir_{name}_x != 0 || dir_{name}_y != 0",
@@ -461,6 +481,10 @@ def generate_game(
         raise ValueError("target_points_per_team must be >= 1")
     if not trigger_radii:
         raise ValueError("trigger_radii must contain at least one value")
+    if max_steps < 0 or time_bound < 0:
+        raise ValueError("step and time bounds must be nonnegative")
+    if not math.isfinite(gravity) or gravity <= 0:
+        raise ValueError("gravity must be finite and positive")
 
     team1_names, team2_names = _player_names(num_players_per_team)
     all_names = team1_names + team2_names
@@ -533,7 +557,6 @@ def generate_game(
             team1_names=team1_names,
             team2_names=team2_names,
             trigger_radii=trigger_radii,
-            num_targets=target_points_per_team,
             field_length=field_length,
         ),
         "locations": _build_locations(
@@ -625,14 +648,22 @@ def _build_argparser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:
     args = _build_argparser().parse_args(argv)
 
-    ball_pos = None
-    if args.ball_position is not None:
-        parts = [float(v) for v in args.ball_position.split(",")]
-        if len(parts) != 3:
-            raise SystemExit("--ball-position must be X,Y,Z")
-        ball_pos = (parts[0], parts[1], parts[2])
+    try:
+        ball_pos = None
+        if args.ball_position is not None:
+            parts = [float(v) for v in args.ball_position.split(",")]
+            if len(parts) != 3:
+                raise ValueError("--ball-position must be X,Y,Z")
+            ball_pos = (parts[0], parts[1], parts[2])
+        game = _generate(args, ball_pos)
+    except ValueError as error:
+        raise SystemExit(f"error: {error}")
+    out_path = save_game(game, args.out)
+    print(f"Wrote {out_path}")
 
-    game = generate_game(
+
+def _generate(args: argparse.Namespace, ball_pos: tuple[float, float, float] | None) -> dict:
+    return generate_game(
         num_players_per_team=args.players_per_team,
         target_points_per_team=args.target_points,
         trigger_radii=args.triggers,
@@ -654,38 +685,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         max_steps=args.max_steps,
         time_bound=args.time_bound,
     )
-    out_path = save_game(game, args.out)
-    print(f"Wrote {out_path}")
 
-def main_1():
-    # game = generate_game(
-    #     num_players_per_team=4,        # → 4 players total (A, B, C, D)
-    #     target_points_per_team=7,      # → p1..p5 per team
-    #     trigger_radii=[1, 0.5, 0.25],  # → 3 hit-distance triggers per agent
-    #     # all of these have sensible defaults:
-    #     field_length=18.0, field_width=9.0, max_height=4.0, gravity=9.8,
-    #     player_speeds=[2.5, 2.5, 2.0, 2.0, 2.5, 2.5, 2.0, 2.0],
-    #     target_points_team1=[(12,2),(12,7),(13,4.5),(16,1),(16,8),(13,1),(13,8)],
-    #     target_points_team2=[(1,4.5),(4,1),(4,8),(8,3),(8,6),(1,1),(1,8)],
-    #     initial_player_positions=[(7,2),(7,7), (4,2),(4,7), (16,2),(16,7), (11,2),(11,7)],
-    #     initial_ball_position=(7,2,2),
-    #     max_steps=10, time_bound=30,
-    # )
-    # save_game(game, "examples/hgt/my_volleyball_4-7-3.json")
-    game = generate_game(
-        num_players_per_team=4,        # → 4 players total (A, B, C, D)
-        target_points_per_team=7,      # → p1..p5 per team
-        trigger_radii=[0.5],  # → 3 hit-distance triggers per agent
-        # all of these have sensible defaults:
-        field_length=18.0, field_width=9.0, max_height=4.0, gravity=9.8,
-        player_speeds=[2.5, 2.5, 2.0, 2.0, 2.5, 2.5, 2.0, 2.0],
-        target_points_team1=[(12,2),(12,7),(13,4.5),(16,1),(16,8),(13,1),(13,8)],
-        target_points_team2=[(1,4.5),(4,1),(4,8),(8,3),(8,6),(1,1),(1,8)],
-        initial_player_positions=[(7,2),(7,7), (4,2),(4,7), (16,2),(16,7), (11,2),(11,7)],
-        initial_ball_position=(7,2,2),
-        max_steps=10, time_bound=30,
-    )
-    save_game(game, "examples/hgt/volleyball/volleyball_4-players-7-points-1-triggers.json")
 
 if __name__ == "__main__":
-    main_1()
+    main()

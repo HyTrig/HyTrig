@@ -197,11 +197,7 @@ Column {
 
                 Connections {
                     target: hgt_game
-                    function onVariableRenamed(index, name) {
-                        expression_field.textChanged();
-                        expression_field.editingFinished();
-                    }
-                    function onVariableRemoved(index) {
+                    function onNamesChanged() {
                         expression_field.textChanged();
                         expression_field.editingFinished();
                     }
@@ -245,37 +241,6 @@ Column {
 
         }
 
-    }
-
-    Connections {
-        target: hgt_game
-        function onVariableRemoved(index, name) {
-            if (!assignments) {
-                return;
-            }
-            for (var i = assignments.rowCount() - 1; i >= 0; i--) {
-                if (assignments.data(assignments.index(i, 0), roles.variable) == name) {
-                    assignments.removeRow(i);
-                }
-            }
-            update_used_variables();
-        }
-        function onVariableRenamed(index, name, old_name) {
-            if (!assignments || name == old_name) {
-                return;
-            }
-            for (var i = 0; i < assignments.rowCount(); i++) {
-                var row = assignments.index(i, 0);
-                if (assignments.data(row, roles.variable) == old_name) {
-                    // Keep identity assignments such as x := x up to date
-                    if (assignments.data(row, roles.expression) == old_name) {
-                        assignments.setData(row, name, roles.expression);
-                    }
-                    assignments.setData(row, name, roles.variable);
-                }
-            }
-            update_used_variables();
-        }
     }
 
 }

@@ -45,7 +45,11 @@ Element {
                 textRole: "name"
                 valueRole: "name"
 
-                currentIndex: find(trigger_frame.model.agent)
+                // Depend on count to find the name again when elements are added or removed
+                currentIndex: {
+                    count;
+                    return find(trigger_frame.model.agent);
+                }
 
                 action: function(x) {
                     trigger_frame.model.agent = x;
@@ -89,11 +93,7 @@ Element {
 
                 Connections {
                     target: hgt_game
-                    function onVariableRenamed(index, name) {
-                        trigger_field.textChanged();
-                        trigger_field.editingFinished();
-                    }
-                    function onVariableRemoved(index) {
+                    function onNamesChanged() {
                         trigger_field.textChanged();
                         trigger_field.editingFinished();
                     }
@@ -103,14 +103,5 @@ Element {
         }
 
     ]
-
-    Connections {
-        target: hgt_game
-        function onAgentRemoved(name) {
-            if (model.agent == name) {
-                model.agent = "";
-            }
-        }
-    }
 
 }

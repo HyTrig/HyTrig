@@ -17,10 +17,9 @@ Element {
     element_name: "Variable"
 
     remove: function() {
-        var i = index;
         var name = model.name;
         hgt_models.variables.removeRow(index);
-        variableRemoved(i, name);
+        hgt_game.removed("variable", name);
     }
 
     elementContent: [
@@ -46,14 +45,16 @@ Element {
                 text: qsTr(model.name)
                 default_text: qsTr("Enter variable name")
                 error_text: qsTr("Invalid variable name")
-                condition_error_text: qsTr("Name already in use")
+                condition_error_text: qsTr("Name already in use or reserved")
 
                 regex: /^[A-Za-z]\w*$/
 
                 action: function(x) {
                     var old_name = model.name;
-                    model.name = x;
-                    variableRenamed(index, x, old_name);
+                    if (x != old_name) {
+                        model.name = x;
+                        hgt_game.renamed("variable", old_name, x);
+                    }
                 }
                 condition: function(x) {
                     return x == model.name || Julia.hgt_name_available(x);
@@ -99,11 +100,7 @@ Element {
 
                 Connections {
                     target: hgt_game
-                    function onVariableRenamed(index, name) {
-                        value_field.textChanged();
-                        value_field.editingFinished();
-                    }
-                    function onVariableRemoved(index) {
+                    function onNamesChanged() {
                         value_field.textChanged();
                         value_field.editingFinished();
                     }

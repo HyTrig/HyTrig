@@ -1,4 +1,4 @@
-""""
+"""
     HGT Tree
 
 This file contains all definitions for creating the traversable verification tree of Hybrid Games with Triggers for the GUI.
@@ -35,6 +35,7 @@ struct GUINode
     reaching_decision::Union{Pair{Agent, Action}, Nothing}
     config::Configuration
     branches::Vector{GUIBranch}
+    source::Union{RootNode, DecisionNode}
 end
 
 """
@@ -52,25 +53,27 @@ function GUINode(node::DecisionNode, parent::Union{GUINode, Nothing})::GUINode
         parent,
         node.reaching_decision,
         node.config,
-        []
+        [],
+        node
     )
 end
 
 """
-    GUINode(node::Union{RootNode, FinalNode}, parent::Union{GUINode, Nothing})::GUINode
+    GUINode(node::RootNode, parent::Union{GUINode, Nothing})::GUINode
 
-Create a GUINode from the given root or final node `node` with the parent `parent`.
+Create a GUINode from the given root node `node` with the parent `parent`.
 
 # Arguments
-- `node::Union{RootNode, FinalNode}`: The root or final node.
+- `node::RootNode`: The root node.
 - `parent::Union{GUINode, Nothing}`: The nodes next active parent.
 """
-function GUINode(node::Union{RootNode, FinalNode}, parent::Union{GUINode, Nothing})::GUINode
+function GUINode(node::RootNode, parent::Union{GUINode, Nothing})::GUINode
     return GUINode(
         parent,
         nothing,
         node.config,
-        []
+        [],
+        node
     )
 end
 
@@ -150,7 +153,7 @@ end
 """
     build_gui_tree(root::RootNode)::GUINode
 
-Recursively build the GUI tree from a game tree rooted in `root`.
+Create the first layer. Further layers are expanded when the viewer visits them.
 
 # Arguments
 - `root::RootNode`: The game trees root.
@@ -160,8 +163,6 @@ function build_gui_tree(root::RootNode)::GUINode
     gui_root = GUINode(root, nothing)
     push!(gui_root.branches, GUIBranch(root, [GUINode(root, gui_root)], PropertyNode[]))
 
-    # Recursively add all layers
-    append!(gui_root.branches[1].action_nodes[1].branches, _get_next_layer(root, gui_root.branches[1].action_nodes[1]))
     return gui_root
 end
 
@@ -178,7 +179,6 @@ function _get_next_layer(last_node::Union{DecisionNode, RootNode}, parent::GUINo
             actives::Vector{GUINode} = GUINode[]
             for c in child.children
                 active::GUINode = GUINode(c, parent)
-                append!(active.branches, _get_next_layer(c, active))
                 push!(actives, active)
             end
             push!(branches, GUIBranch(child, actives, passives))
@@ -198,12 +198,5 @@ function _get_next_layer(last_node::Union{DecisionNode, RootNode}, parent::GUINo
 end
 
 function _get_valuation_string(valuation::Valuation)::String
-    str = ""
-    for (i, val) in enumerate(keys(valuation))
-        str *= "$(string(val)) = $(trunc(valuation[val], digits=4))"
-        if i != length(keys(valuation))
-            str *= ",\n"
-        end
-    end
-    return "$str"
+    return join(("$name = $(round4(value))" for (name, value) in valuation), ",\n")
 end

@@ -1,57 +1,77 @@
 """
-TODO: document this file by filling out the form below
+    node.jl
 
-    File Name
-    
-File description.
+The game tree that is built while a query is checked. It shows the plays that decide the
+query.
 
 # Types:
-- `MyType`: Description of MyType.
-
-# Constants:
-- `my_constant::Int`: Description of my_constant.
+- `Node`: Abstract type of all nodes.
+- `RootNode`: The start of the play.
+- `TriggerNode`: A trigger of an agent became true.
+- `DecisionNode`: An agent took an action.
+- `PropertyNode`: The formula of the query decides the play.
+- `FinalNode`: The end of a play.
 
 # Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+- `print_tree(root::Node, level=0)::String`: Describe a tree.
+- `print_tree(root::Node, query_text::String, result::Bool)::String`: Describe the tree of a query.
+- `print_trees(trees, queries_text, results)::String`: Describe the trees of several queries.
+- `count_nodes(root::Node)::Int`: The number of nodes of a tree.
+- `depth_of_tree(root::Node)::Int`: The number of nodes on the longest path.
+- `max_time(root::Node)::Float64`: The latest time at which a path ends.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 export Node, RootNode, TriggerNode, PropertyNode, DecisionNode, FinalNode
-export print_trees, print_tree, count_nodes, depth_of_tree, max_time, print_node
-export sort_children_by_clock!, sort_children_by_clock_and_agent
+export print_trees, print_tree, count_nodes, depth_of_tree, max_time
 
-# abstract type for nodes in the game tree
+"Abstract type of the nodes of a game tree."
 abstract type Node end
 
-# TODO: add type documentation
+"""
+The start of the play. No decisions have been taken yet.
+"""
 struct RootNode <: Node
     config::Configuration
     level::Int64
-    zero_loop::Set{Pair{Agent, Action}}
+    last_taken::Dict{Decision, Float64}
     children::Vector{Node}
 end
 
+"""
+The configuration after the agent in `reaching_decision` took the action in it. `level`
+is the number of jumps so far. `last_taken` records the latest time of each decision on this path.
+"""
 struct DecisionNode <: Node
     parent::Node
     reaching_decision::Pair{Agent, Action}
     config::Configuration
     level::Int64
-    zero_loop::Set{Pair{Agent, Action}}
+    last_taken::Dict{Decision, Float64}
     children::Vector{Node}
 end
 
+# Older callers constructed display trees using a set of simultaneous decisions.
+RootNode(config, level, taken::Set{Decision}, children) =
+    RootNode(config, level, Dict{Decision, Float64}(d => config.global_clock for d in taken), children)
+DecisionNode(parent, decision, config, level, taken::Set{Decision}, children) =
+    DecisionNode(parent, decision, config, level, Dict{Decision, Float64}(d => config.global_clock for d in taken), children)
+
+"""
+The configuration in which the formula of the query decided the play.
+"""
 struct PropertyNode <: Node
     parent::Node
     config::Configuration
     level::Int64
 end
 
+"""
+The configuration in which the trigger in `reaching_trigger` became true for its agent.
+"""
 struct TriggerNode <: Node
     parent::Node
     reaching_trigger::Pair{Agent, Constraint}
@@ -60,6 +80,9 @@ struct TriggerNode <: Node
     children::Vector{Node}
 end
 
+"""
+The end of a play. `deadlock` tells whether the play is stuck there.
+"""
 struct FinalNode <: Node
     parent::Node
     config::Configuration
@@ -67,98 +90,91 @@ struct FinalNode <: Node
     deadlock::Bool
 end
 
-function print_node(node::Node, level=0)
+# The line that introduces a node.
+function _title(node::Node, level)::String
+    place = node.config.location.name
+    time = "Time: $(round4(node.config.global_clock))"
     @match node begin
-        RootNode(config, _, _, children) => "0- RootNode  $(config.location.name) - # Children: $(length(children))\nValuation: $(valuation_to_string(config.valuation))"
-        DecisionNode(_, decision, config, _, _, children) => ("\t"^level) * "$level- DecisionNode $(config.location.name) - Time: $(round4(config.global_clock)) - Agent: $(decision.first) - " *
-                                                                 "Action: $(decision.second) - # Children: $(length(children))\n" *
-                                                                 ("\t"^level) * "Valuation: $(valuation_to_string(config.valuation))"
-        TriggerNode(_, decision, config, _, children) => ("\t"^level) * "$level- TriggerNode $(config.location.name) - Time: $(round4(config.global_clock)) - Agent: $(decision.first) - " *
-                                                                "Trigger: $(constraint_to_string(decision.second)) - # Children: $(length(children))\n" * 
-                                                                ("\t"^level) * "Valuation: $(valuation_to_string(config.valuation))"
-        PropertyNode(_, config, _) => ("\t"^level) * "$level- PropertyNode - $(config.location.name) - Time: $(round4(config.global_clock))\n" * 
-                                                                ("\t"^level) * "Valuation: $(valuation_to_string(config.valuation))"
-        FinalNode(_, config, _, true) => ("\t"^level) * "$level- Deadlock - $(config.location.name) - Time: $(round4(config.global_clock))\n" *
-                                                                ("\t"^level) * "Valuation: $(valuation_to_string(config.valuation))"
-        FinalNode(_, config, _, false) => ("\t"^level) * "$level- TerminalNode - $(config.location.name) - Time: $(round4(config.global_clock))\n" *
-                                                                ("\t"^level) * "Valuation: $(valuation_to_string(config.valuation))"
+        RootNode(_, _, _, children) => "0- RootNode  $place - # Children: $(length(children))"
+        DecisionNode(_, decision, _, _, _, children) =>
+            "$level- DecisionNode $place - $time - Agent: $(decision.first) - Action: $(decision.second) - # Children: $(length(children))"
+        TriggerNode(_, trigger, _, _, children) =>
+            "$level- TriggerNode $place - $time - Agent: $(trigger.first) - Trigger: $(constraint_to_string(trigger.second)) - # Children: $(length(children))"
+        PropertyNode(_, _, _) => "$level- PropertyNode - $place - $time"
+        FinalNode(_, _, _, deadlock) => "$level- $(deadlock ? "Deadlock" : "TerminalNode") - $place - $time"
     end
 end
 
-# TODO: add function documentation
+function _print_node(io::IO, node::Node, level)
+    indent = node isa RootNode ? "" : "\t"^level
+    print(io, indent, _title(node, level), "\n", indent, "Valuation: ", valuation_to_string(node.config.valuation))
+end
+
+_children(node::Union{RootNode, DecisionNode, TriggerNode}) = node.children
+_children(::Union{PropertyNode, FinalNode}) = ()
+
+function _print_tree(io::IO, root::Node, level)
+    _print_node(io, root, level)
+    print(io, "\n\n")
+    for child in _children(root)
+        _print_tree(io, child, level + 1)
+    end
+end
+
+"""
+    print_tree(root::Node, level=0)::String
+    print_tree(root::Node, query_text::String, result::Bool)::String
+
+Describe a tree, one node after the other, indented by their depth. The second form
+starts with the query and its answer; the root and its children have the same indentation.
+"""
+print_tree(root::Node, level=0)::String = sprint(_print_tree, root, level)
+
+function print_tree(root::Node, query_text::String, result::Bool)::String
+    return sprint() do io
+        print(io, query_text, ": ", result, "\n")
+        _print_node(io, root, 0)
+        print(io, "\n\n")
+        foreach(child -> _print_tree(io, child, 0), _children(root))
+    end
+end
+
+"""
+    print_trees(trees::Vector{RootNode}, queries_text::Vector{String}, results::Vector{Bool})::String
+    print_trees(trees::Vector{String})::String
+
+Describe the trees of several queries, separated by lines of stars.
+"""
 function print_trees(trees::Vector{RootNode}, queries_text::Vector{String}, results::Vector{Bool})::String
-    return print_trees([print_tree(game_tree, queries_text[i], results[i]) for (i, game_tree) in enumerate(trees)])
+    return print_trees(String[print_tree(tree, text, result) for (tree, text, result) in zip(trees, queries_text, results)])
 end
 
 function print_trees(trees::Vector{String})::String
-    tree_text = ""
-    for tree in trees
-        tree_text *= tree
-        tree_text *= "\n\n\n***************************\n***************************\n***************************\n\n\n"
-    end
-    return tree_text
+    stars = "***************************\n"
+    return join(tree * "\n\n\n" * stars^3 * "\n\n" for tree in trees)
 end
 
-# TODO: add function documentation
-function print_tree(root::Node, level=0)::String
-    res = "$(print_node(root, level))\n\n"
-    if :children in fieldnames(typeof(root))
-        for child in root.children
-            res *= "$(print_tree(child, level+1))"
-        end
-    end
-    return res
-end
+"""
+    count_nodes(root::Node)::Int
 
-# TODO: add function documentation
-function print_tree(root::Node, query_text::String, result::Bool)::String
-    res = "$query_text: $result\n$(print_node(root))\n\n"
-    if :children in fieldnames(typeof(root))
-        for child in root.children
-            res *= "$(print_tree(child))"
-        end
-    end
-    return res
-end
+The number of nodes of a tree.
+"""
+count_nodes(root::Node)::Int = 1 + sum(count_nodes, _children(root); init=0)
 
-# TODO: add function documentation
-function count_nodes(root::Node)::Int
-    @match root begin
-        RootNode(_, _, _, []) => 1
-        RootNode(_, _, _, children) => 1 + sum(count_nodes(child) for child in children)
-        PropertyNode(_, _, _) => 1
-        TriggerNode(_, _, _, _, []) => 1
-        TriggerNode(_, _, _, _, children) => 1 + sum(count_nodes(child) for child in children)
-        DecisionNode(_, _, _, _, _, []) => 1
-        DecisionNode(_, _, _, _, _, children) => 1 + sum(count_nodes(child) for child in children)
-        FinalNode(_, _, _, _) => 1
-    end
-end
+"""
+    depth_of_tree(root::Node)::Int
 
-# TODO: add function documentation
-function depth_of_tree(root::Node)::Int
-    @match root begin
-        RootNode(_, _, _, []) => 1
-        RootNode(_, _, _, children) => 1 + maximum(depth_of_tree(child) for child in children)
-        PropertyNode(_, _, _) => 1
-        TriggerNode(_, _, _, _, []) => 1
-        TriggerNode(_, _, _, _, children) => 1 + maximum(depth_of_tree(child) for child in children)
-        DecisionNode(_, _, _, _, _, []) => 1
-        DecisionNode(_, _, _, _, _, children) => 1 + maximum(depth_of_tree(child) for child in children)
-        FinalNode(_, _, _, _) => 1
-    end
-end
+The number of nodes on the longest path from `root` to a leaf.
+"""
+depth_of_tree(root::Node)::Int = 1 + maximum(depth_of_tree, _children(root); init=0)
 
+"""
+    max_time(root::Node)::Float64
 
+The latest time at which a path of the tree ends.
+"""
 function max_time(root::Node)::Float64
-    @match root begin
-        RootNode(_, _, _, []) => 0.0
-        RootNode(_, _, _, children) => maximum(max_time(child) for child in children)
-        PropertyNode(_, config, _) => round4(config.global_clock)
-        TriggerNode(_, _, config, _, []) => round4(config.global_clock)
-        TriggerNode(_, _, config, _, children) => maximum(max_time(child) for child in children)
-        DecisionNode(_, _, config, _, _, []) => round4(config.global_clock)
-        DecisionNode(_, _, config, _, _, children) => maximum(max_time(child) for child in children)
-        FinalNode(_, config, _, _) => round4(config.global_clock)
-    end
+    children = _children(root)
+    isempty(children) || return maximum(max_time, children)
+    return root isa RootNode ? 0.0 : round4(root.config.global_clock)
 end

@@ -1,44 +1,45 @@
 """
-TODO: document this file by filling out the form below
+    configuration.jl
 
-    File Name
-    
-File description.
+Configurations of a Hybrid Game with Triggers.
 
 # Types:
-- `MyType`: Description of MyType.
-
-# Constants:
-- `my_constant::Int`: Description of my_constant.
+- `Configuration`: A location with the values of the variables and the time.
 
 # Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+- `initial_configuration(game::HGT_Game)::Configuration`: The configuration in which plays start.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 export Configuration, initial_configuration
 
-# TODO: add type documentation
+"""
+    Configuration(location::Location, valuation::Valuation, global_clock::Float64)
+
+A configuration of a game: the location, the values of the variables and the time since
+the start of the play.
+"""
 struct Configuration <: State
     location::Location
     valuation::Valuation
     global_clock::Float64
 end
 
-# TODO: add function documentation
+"""
+    initial_configuration(game::HGT_Game)::Configuration
+
+The configuration in which every play of `game` starts.
+"""
 function initial_configuration(game::HGT_Game)::Configuration
     Configuration(game.initial_location, 
                   game.initial_valuation,
                   0.0)
 end
 
-# redefine comparison
+# Configurations are equal if their contents are. Locations are compared by name.
 Base.:(==)(x::Configuration, y::Configuration) = (
     x.location.name == y.location.name &&
     x.valuation == y.valuation &&

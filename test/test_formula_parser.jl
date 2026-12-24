@@ -38,7 +38,7 @@ using .FormulaParser
     @test to_string(ast) == "(b)+(-(a))"
     @test ast == parse_formula("b+ -a", bindings, expression)
     @test ast == parse_formula("(b+(-a))", bindings, constraint)
-    @test_throws TokenizeError("'+-' is an invalid sequence of symbols.") parse_formula("a+-b", bindings, expression)
+    @test parse_formula("a+-b", bindings, expression) == parse_formula("a + (-b)", bindings, expression)
 
     bindings = Bindings([], [], ["a", "b", "c"])
     ast = parse_formula("a+b-c", bindings, expression)
@@ -191,6 +191,34 @@ using .FormulaParser
     @test ast == StateConstant("deadlock")
     @test to_string(ast) == "deadlock"
 
+    # test precedence next to brackets, functions and comparisons
+
+    bindings = Bindings(["A"], ["l", "m"], ["a", "b", "c", "d"])
+    same(level, str, bracketed) = parse_formula(str, bindings, level) == parse_formula(bracketed, bindings, level)
+    @test to_string(parse_formula("a + b * (c + d)", bindings, expression)) == "(a)+((b)*((c)+(d)))"
+    @test same(expression, "a - b / (c + d)", "a - (b / (c + d))")
+    @test same(expression, "a + b * -c", "a + (b * (-c))")
+    @test same(expression, "a + b * sin(c)", "a + (b * (sin(c)))")
+    @test same(expression, "a + b * min(c, d) - a", "(a + (b * min(c, d))) - a")
+    @test same(expression, "a * b ^ (c + d)", "a * (b ^ (c + d))")
+    @test same(expression, "a - b + (c)", "(a - b) + c")
+    @test same(expression, "a / b * (c)", "(a / b) * c")
+    @test same(expression, "min(a + b * (c), d) * 2 + a", "(min(a + (b * c), d) * 2) + a")
+
+    @test to_string(parse_formula("a == 1 || b == 1 && c == 1", bindings, constraint)) ==
+        "((a)==(1.0))||(((b)==(1.0))&&((c)==(1.0)))"
+    @test same(constraint, "a < 1 || b < 1 && (c < 1 || d < 1)", "a < 1 || (b < 1 && (c < 1 || d < 1))")
+    @test same(constraint, "a < 1 || b < 1 && !(c < 1)", "a < 1 || (b < 1 && (!(c < 1)))")
+    @test same(constraint, "a < 1 -> b < 1 || c < 1 && d < 1", "a < 1 -> (b < 1 || (c < 1 && d < 1))")
+    @test same(constraint, "a < b + c && d < 1", "(a < (b + c)) && (d < 1)")
+
+    # constraints are parsed before locations, which must not change the precedence
+    @test same(state, "l && a < 1 || b < 1", "(l && a < 1) || b < 1")
+    @test same(state, "a < 1 || b < 1 && l", "a < 1 || (b < 1 && l)")
+    @test same(state, "l || a < 1 && b < 1", "l || (a < 1 && b < 1)")
+    @test same(state, "a < 1 || b < 1 && (l || m)", "a < 1 || (b < 1 && (l || m))")
+    @test same(strategy, "<<A>> F l && a < 1 || b < 1", "<<A>> F ((l && a < 1) || b < 1)")
+
     # test error handling
 
     @test_throws ParseError("Cannot parse tokens 'true', '&&', 'false'.") parse_formula("true && false", Bindings([], [], []), expression)
@@ -201,6 +229,42 @@ using .FormulaParser
     @test_throws ParseError("Cannot parse tokens 'true', '&&', 'var'.") parse_formula("true && var", Bindings([], [], ["var"]), strategy)
     @test_throws ParseError("Cannot parse tokens '<<>>', 'F', '<<>>G(true)'.") parse_formula("<<>> F (<<>> G true)", Bindings([], [], []), strategy)
 
+end
+
+"Whether two formulas have the same syntax tree."
+function same(a, b, level)
+    bindings = Bindings(["A"], ["l"], ["x", "y", "z"])
+    return to_string(parse_formula(a, bindings, level)) == to_string(parse_formula(b, bindings, level))
+end
+
+@testset "Precedence" begin
+    # A sign is weaker than a power, as in PHG
+    for (text, meaning) in ("-x^2" => "-(x^2)", "-x^y^2" => "-((x^y)^2)", "x-y^2" => "x - (y^2)", "2*-x^2" => "2 * (-(x^2))",
+                            "x^-y^2" => "x^(-(y^2))", "-x*y" => "(-x)*y", "-x-y" => "(-x)-y", "-(x)^2" => "-(x^2)", "x - -y" => "x - (-y)",
+                            "sin(x)^2" => "(sin(x))^2", "-sin(x)^2" => "-((sin(x))^2)", "min(-x^2, y) - x" => "(min(-(x^2), y)) - x")
+        @test same(text, meaning, expression)
+    end
+    @test !same("-x^2", "(-x)^2", expression)
+    # Implications associate to the right, all other operators to the left
+    a, b, c = "x > 1", "y > 1", "z > 1"
+    @test same("$a -> $b -> $c", "($a) -> (($b) -> ($c))", constraint)
+    @test !same("$a -> $b -> $c", "(($a) -> ($b)) -> ($c)", constraint)
+    @test same("$a -> $b && $c -> $a || $b", "($a) -> ((($b) && ($c)) -> (($a) || ($b)))", constraint)
+    for (first, second, third) in ((a, b, "l"), (a, "l", b), ("l", a, b), ("l", "deadlock", "l"))
+        @test same("$first -> $second -> $third", "($first) -> (($second) -> ($third))", state)
+        @test same("<<A>> F $first -> $second -> $third", "<<A>> F (($first) -> (($second) -> ($third)))", strategy)
+    end
+    @test same("x-y-z", "(x-y)-z", expression) && same("x/y*z", "(x/y)*z", expression) && same("x^y^z", "(x^y)^z", expression)
+    @test same("x>-1&&!(y*-1<z)", "(x > (-1)) && (!((y * (-1)) < z))", constraint)
+end
+
+@testset "Long formulas" begin
+    bindings = Bindings([], [], ["x"])
+    long(n) = join(fill("(x + 1) * 2 < -x", n), " && ")
+    parse_formula(long(2), bindings, constraint)
+    # The effort is about linear in the length, so this takes milliseconds
+    @test (@elapsed parse_formula(long(1000), bindings, constraint)) < 10
+    @test parse_formula("("^200 * "x" * ")"^200, bindings, expression) == VariableNode("x")
 end
 
 end

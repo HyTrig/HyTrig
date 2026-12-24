@@ -21,7 +21,7 @@ Element {
     remove: function() {
         var name = model.name;
         hgt_models.locations.removeRow(index);
-        locationRemoved(name);
+        hgt_game.removed("location", name);
     }
 
     elementContent: [
@@ -48,13 +48,16 @@ Element {
                 text: qsTr(model.name)
                 default_text: qsTr("Enter location name")
                 error_text: qsTr("Invalid location name")
-                condition_error_text: qsTr("Name already in use")
+                condition_error_text: qsTr("Name already in use or reserved")
 
                 regex: /^[A-Za-z]\w*$/
 
                 action: function(x) {
-                    model.name = x;
-                    locationRenamed(index, x);
+                    var old_name = model.name;
+                    if (x != old_name) {
+                        model.name = x;
+                        hgt_game.renamed("location", old_name, x);
+                    }
                 }
                 condition: function(x) {
                     return x == model.name || Julia.hgt_name_available(x);
@@ -114,11 +117,7 @@ Element {
 
                 Connections {
                     target: hgt_game
-                    function onVariableRenamed(index, name) {
-                        location_invariant_field.textChanged();
-                        location_invariant_field.editingFinished();
-                    }
-                    function onVariableRemoved(index) {
+                    function onNamesChanged() {
                         location_invariant_field.textChanged();
                         location_invariant_field.editingFinished();
                     }

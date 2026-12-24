@@ -198,20 +198,20 @@ end
 """
     QHGTQuery
 
-A query in a hybrid game.
+A query in a hybrid game and the result of its last verification: `""`, `"true"`, `"false"` or
+the reason for an inconclusive answer.
 
-    QHGTQuery(formula::String)
+    QHGTQuery(formula::String, result::String)
 
-Create a new query with the given formula.
+Create a new query with the given formula and result.
 """
 mutable struct QHGTQuery
     formula::String
-    verified::Bool
-    QHGTQuery(formula::String) = new(formula, false)
+    result::String
 end
 
 function QHGTQuery()::QHGTQuery
-    return QHGTQuery("")
+    return QHGTQuery("", "")
 end
 
 """
@@ -248,7 +248,7 @@ function QHGTBranch(branch::GUIBranch)::QHGTBranch
             constraint_to_string(branch.reaching_trigger[2])
         end,
         _get_valuation_string(branch.config.valuation),
-        trunc(branch.config.global_clock, digits=4),
+        round4(branch.config.global_clock),
         JuliaItemModel([QHGTDecisionNode(node) for node in branch.action_nodes]),
         JuliaItemModel([QHGTPropertyNode(node) for node in branch.property_nodes])
     )
@@ -282,7 +282,7 @@ function QHGTDecisionNode(node::GUINode)::QHGTDecisionNode
             string(node.reaching_decision[2])
         end,
         _get_valuation_string(node.config.valuation),
-        isempty(node.branches)
+        isempty(node.source.children)
     )
 end
 
@@ -308,7 +308,7 @@ Create a QHGTPropertyNode from the given property node `node`.
 function QHGTPropertyNode(node::PropertyNode)::QHGTPropertyNode
     return QHGTPropertyNode(
         _get_valuation_string(node.config.valuation),
-        trunc(node.config.global_clock, digits=4),
+        round4(node.config.global_clock),
         false,
         false
     )
@@ -324,22 +324,11 @@ Create a QHGTPropertyNode from the given final node `node`.
 function QHGTPropertyNode(node::FinalNode)::QHGTPropertyNode
     return QHGTPropertyNode(
         _get_valuation_string(node.config.valuation),
-        trunc(node.config.global_clock, digits=4),
+        round4(node.config.global_clock),
         true,
         node.deadlock
     )
 end
-
-# Define StructTypes for JSON3 serialization
-StructTypes.StructType(::Type{QHGTAction}) = StructTypes.Mutable()
-StructTypes.StructType(::Type{QHGTAgent}) = StructTypes.Mutable()
-StructTypes.StructType(::Type{QHGTVariable}) = StructTypes.Mutable()
-StructTypes.StructType(::Type{QHGTTrigger}) = StructTypes.Mutable()
-StructTypes.StructType(::Type{QHGTLocation}) = StructTypes.Mutable()
-StructTypes.StructType(::Type{QHGTFlow}) = StructTypes.Mutable()
-StructTypes.StructType(::Type{QHGTEdge}) = StructTypes.Mutable()
-StructTypes.StructType(::Type{QHGTJump}) = StructTypes.Mutable()
-StructTypes.StructType(::Type{QHGTQuery}) = StructTypes.Mutable()
 
 hgt_models["max_steps"] = "10"
 hgt_models["time_bound"] = "13.37"
@@ -405,8 +394,10 @@ setsetter!(hgt_models["edges"], setjump!, roleindex(hgt_models["edges"], "jump")
 
 A list of queries in the current Hybrid Game with Triggers.
 """
-hgt_query_list::Vector{QHGTQuery} = [QHGTQuery("<<agent>> F true")]
+hgt_query_list::Vector{QHGTQuery} = [QHGTQuery("<<agent>> F true", "")]
 hgt_models["queries"] = JuliaItemModel(hgt_query_list)
+# Role index for writing results from QML
+hgt_models["role_result"] = roleindex(hgt_models["queries"], "result")
 
 """
     hgt_branch_list::Vector{QHGTBranch}

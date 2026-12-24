@@ -12,9 +12,18 @@ import "../../util"
 
 Rectangle {
 
-    property alias max_steps: max_steps_field
-    property alias time_bound: time_bound_field
-    property alias state_formula: state_formula_field
+    /**
+    * Show the current values after they were changed in Julia
+    * @return   void
+    */
+    function refresh() {
+        max_steps_field.text = hgt_models.max_steps;
+        max_steps_field.editingFinished();
+        time_bound_field.text = hgt_models.time_bound;
+        time_bound_field.editingFinished();
+        state_formula_field.text = hgt_models.state_formula;
+        state_formula_field.editingFinished();
+    }
 
     color: Material.background
     border.width: 2
@@ -37,7 +46,7 @@ Rectangle {
             TabTitle {
                 
                 id: tab_title
-                width: parent.widthFTO
+                width: parent.width
                 height: parent.height
                 text: qsTr("Termination Conditions")
 
@@ -86,7 +95,7 @@ Rectangle {
                                 error_text: qsTr("Invalid number")
                                 condition_error_text: qsTr("Invalid number")
 
-                                regex: /^([1-9]\d*)|0$/
+                                regex: /^([1-9]\d*|0)$/
 
                                 action: function(x) {
                                     hgt_models.max_steps = x;
@@ -133,7 +142,7 @@ Rectangle {
                                 error_text: qsTr("Invalid decimal")
                                 condition_error_text: qsTr("Invalid decimal")
 
-                                regex: /^([1-9]\d*(\.\d+)?)|(0(\.\d+)?)$/
+                                regex: /^([1-9]\d*|0)(\.\d+)?$/
 
                                 action: function(x) {
                                     hgt_models.time_bound = x;
@@ -192,19 +201,7 @@ Rectangle {
 
                                 Connections {
                                     target: hgt_game
-                                    function onLocationRenamed(index, name) {
-                                        state_formula_field.textChanged();
-                                        state_formula_field.editingFinished();
-                                    }
-                                    function onLocationRemoved(name) {
-                                        state_formula_field.textChanged();
-                                        state_formula_field.editingFinished();
-                                    }
-                                    function onVariableRenamed(index, name) {
-                                        state_formula_field.textChanged();
-                                        state_formula_field.editingFinished();
-                                    }
-                                    function onVariableRemoved(index) {
+                                    function onNamesChanged() {
                                         state_formula_field.textChanged();
                                         state_formula_field.editingFinished();
                                     }

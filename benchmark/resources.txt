@@ -1,0 +1,20 @@
+Julia 1.10.10 / aarch64 / Apple M2 Pro
+wall=1.657063791
+       96.61 real        94.83 user         2.21 sys
+          1440923648  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              130625  page reclaims
+                   9  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   5  voluntary context switches
+               19659  involuntary context switches
+       1243880332753  instructions retired
+        329194533767  cycles elapsed
+          1055786904  peak memory footprint

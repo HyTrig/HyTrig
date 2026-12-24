@@ -66,19 +66,10 @@ using .Parser: parse
             State_Location(:loc1)
         )
     )
-    strategy5 = parse("<<A, B, C, D>> F x + y * z > 0 && loc1", Bindings(["A", "B", "C", "D"], ["loc1"], ["x", "y", "z"]), strategy)
-    @test strategy5 == Exist_Eventually([:A, :B, :C, :D], 
-        State_And(
-            State_Constraint(Greater(Add(Var(:x), Mul(Var(:y), Var(:z))), Const(0.0))),                 State_Location(:loc1)
-        )
-    )
-    strategy6 = parse("<<A, B, C, D>> F x + y * z > 0 && loc1", Bindings(["A", "B", "C", "D"], ["loc1"], ["x", "y", "z"]), strategy)
-    @test strategy6 == Exist_Eventually([:A, :B, :C, :D], 
-        State_And(
-            State_Constraint(Greater(Add(Var(:x), Mul(Var(:y), Var(:z))), Const(0.0))), 
-            State_Location(:loc1)
-        )
-    )     
+    strategy5 = parse("[[A, B]] G !loc1", Bindings(["A", "B"], ["loc1"], []), strategy)
+    @test strategy5 == All_Always([:A, :B], State_Not(State_Location(:loc1)))
+    strategy6 = parse("<<>> G deadlock", Bindings([], [], []), strategy)
+    @test strategy6 == Exist_Always([], State_Deadlock())
     @test_throws ParseError("Cannot parse empty expressions or strategies.") parse("", Bindings([], [], []), strategy)
 end
 

@@ -21,27 +21,32 @@ second vector being the solver's `u`), but it is not specific to flows.
 - `round4(num::Float64, digits=4)::Float64`: Round a number to `digits` decimals.
 - `valuation_to_string(valuation::Valuation, digits=5)::String`: Pretty-print a valuation.
 - `valuation_from_vector(valuation::Valuation, vector::Vector{Float64})::Valuation`: Rebuild a valuation from a value vector in valuation order.
-- `valuation_from_flow_vector(flow::Assignment, valuation::Valuation, vector::Vector{Float64})::Valuation`: Overlay flow-variable values onto a valuation.
+- `valuation_to_vector(valuation::Valuation)::Vector{Float64}`: The values of a valuation in its order.
 - `variable_indices(valuation::Valuation)::Dict{Variable, Int}`: Map each variable to its valuation-order index.
 - `partial_variable_indices(partial::Assignment)::Dict{Variable, Int}`: Map each variable of `partial` to its order index in `partial`.
 - `compile_expression(expr, var_index)::Function`: Compile an expression to `vals -> Float64`.
+- `compile_generic_expression(expr, var_index)::Function`: As `compile_expression`, for other number types.
 - `compile_constraint(constr, var_index)::Function`: Compile a constraint to `vals -> Bool`.
 - `compile_expressions(exprs, var_index)::Vector{FullFn}`: Compile a collection of expressions for fast repeated evaluation.
 - `compile_partial_expression(expr, full_index, partial_index)::Function`: Compile to `(full, partial) -> Float64`.
-- `compile_partial_constraint(constr, full_index, partial_index)::Function`: Compile to `(full, partial) -> Bool`.
 - `compile_partial_expressions(exprs, full_index, partial_index)::Vector{PartialFn}`: Compile a collection for fast repeated evaluation.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
-export round4, valuation_from_vector, valuation_to_vector, valuation_from_flow_vector, valuation_to_string
+export round4, valuation_from_vector, valuation_to_vector, valuation_to_string
 export variable_indices, partial_variable_indices
-export compile_expression, compile_constraint, compile_partial_expression, compile_partial_constraint
-export compile_expressions, compile_partial_expressions, FullFn, PartialFn
+export compile_expression, compile_constraint, compile_partial_expression
+export compile_expressions, compile_partial_expressions, compile_generic_expression, FullFn, PartialFn, ConstraintFn
 
-# TODO: add function documentation
+"""
+    round4(num::Float64, digits=4)::Float64
+    round4(valuation::Valuation, digits=4)::Valuation
+
+Round a number, or all values of a valuation, to `digits` decimal places.
+"""
 function round4(num::Float64, digits=4)::Float64
     return round(num, digits=digits)
 end
@@ -54,15 +59,21 @@ function round4(valuation::Valuation, digits=4)::Valuation
     return new_valuation
 end
 
-function valuation_to_string(valuation::Valuation, digits = 5)
-    str = "{"
-    for (var, val) in valuation
-        str *= "$var = $(round4(val, digits))   "
-    end
-    str * "}"
+"""
+    valuation_to_string(valuation::Valuation, digits=5)::String
+
+Pretty-print a valuation with `digits` decimal places.
+"""
+function valuation_to_string(valuation::Valuation, digits=5)::String
+    return "{" * join("$var = $(round4(val, digits))   " for (var, val) in valuation) * "}"
 end
 
+"""
+    valuation_from_vector(valuation::Valuation, vector::Vector{Float64})::Valuation
 
+A valuation of the same variables as `valuation`, in the same order, with the values in
+`vector`.
+"""
 function valuation_from_vector(valuation::Valuation, vector::Vector{Float64})::Valuation
     new_valuation::OrderedDict{Symbol, Float64} = OrderedDict()
     for (i, (var, _)) in enumerate(valuation)
@@ -81,20 +92,6 @@ layout expected by the closures returned by [`compile_expression`](@ref) and the
 """
 function valuation_to_vector(valuation::Valuation)::Vector{Float64}
     return Float64[value for (_, value) in valuation]
-end
-
-function valuation_from_flow_vector(flow:: Assignment, valuation::Valuation, vector::Vector{Float64})::Valuation
-    new_valuation::OrderedDict{Symbol, Float64} = OrderedDict()
-    i = 1
-    for (var, value) in valuation
-        if !(var in keys(flow))
-            new_valuation[var] = value
-        else
-            new_valuation[var] = vector[i]
-            i += 1
-        end
-    end
-    return new_valuation
 end
 
 # ---------------------------------------------------------------------------
@@ -177,6 +174,11 @@ end
 # Walk an expression tree once and return a closure `(a, b) -> Float64`.
 # `varleaf` maps a variable name to the leaf closure that fetches its value.
 function _compile_expr(expr::ExprLike, varleaf)::Function
+    operation = _compile_operation(expr, varleaf)
+    return (a, b) -> _finite(operation(a, b), expr)
+end
+
+function _compile_operation(expr::ExprLike, varleaf)::Function
     @match expr begin
         Const(value)        => let v = Float64(value);                                                    (a, b) -> v end
         Var(name)           => varleaf(name)
@@ -199,22 +201,27 @@ end
 
 # Walk a constraint tree once and return a closure `(a, b) -> Bool`. The atomic
 # comparisons mirror `evaluate(::Constraint, ::Valuation)` exactly, including the
-# `round4` applied to both sides before comparing.
+# `round4` applied once to the difference.
 function _compile_constraint(constr::Constraint, varleaf)::Function
     @match constr begin
         Truth(value)          => let v = value;                                                                       (a, b) -> v end
-        Less(left, right)     => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> round4(l(a, b)) <  round4(r(a, b)) end
-        LeQ(left, right)      => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> round4(l(a, b)) <= round4(r(a, b)) end
-        Greater(left, right)  => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> round4(l(a, b)) >  round4(r(a, b)) end
-        GeQ(left, right)      => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> round4(l(a, b)) >= round4(r(a, b)) end
-        Equal(left, right)    => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> round4(l(a, b)) == round4(r(a, b)) end
-        NotEqual(left, right) => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> round4(l(a, b)) != round4(r(a, b)) end
+        Less(left, right)     => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> _difference(l(a, b), r(a, b)) < 0 end
+        LeQ(left, right)      => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> _difference(l(a, b), r(a, b)) <= 0 end
+        Greater(left, right)  => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> _difference(l(a, b), r(a, b)) > 0 end
+        GeQ(left, right)      => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> _difference(l(a, b), r(a, b)) >= 0 end
+        Equal(left, right)    => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> _difference(l(a, b), r(a, b)) == 0 end
+        NotEqual(left, right) => let l = _compile_expr(left, varleaf), r = _compile_expr(right, varleaf);             (a, b) -> _difference(l(a, b), r(a, b)) != 0 end
         And(left, right)      => let l = _compile_constraint(left, varleaf), r = _compile_constraint(right, varleaf); (a, b) -> l(a, b) && r(a, b) end
         Or(left, right)       => let l = _compile_constraint(left, varleaf), r = _compile_constraint(right, varleaf); (a, b) -> l(a, b) || r(a, b) end
         Not(c)                => let f = _compile_constraint(c, varleaf);                                             (a, b) -> !f(a, b) end
         Imply(left, right)    => let l = _compile_constraint(left, varleaf), r = _compile_constraint(right, varleaf); (a, b) -> !l(a, b) || r(a, b) end
     end
 end
+
+# Bridge a two-argument internal closure `g` to the public full (single-vector)
+# form. A function barrier (specialised on `typeof(g)`) so the returned closure
+# captures `g` concretely; the unused second argument simply mirrors `vals`.
+_make_full_wrapper(g) = vals::Vector{Float64} -> g(vals, vals)
 
 """
     compile_expression(expr::ExprLike, var_index::AbstractDict{Variable, <:Integer})::Function
@@ -226,11 +233,6 @@ hold the current value of every variable in the order described by `var_index`
 built on the fly; pass a precomputed `var_index` from [`variable_indices`](@ref)
 when compiling many expressions against the same valuation.
 """
-# Bridge a two-argument internal closure `g` to the public full (single-vector)
-# form. A function barrier (specialised on `typeof(g)`) so the returned closure
-# captures `g` concretely; the unused second argument simply mirrors `vals`.
-_make_full_wrapper(g) = vals::Vector{Float64} -> g(vals, vals)
-
 compile_expression(expr::ExprLike, var_index::AbstractDict{Variable, <:Integer})::Function =
     _make_full_wrapper(_compile_expr(expr, _full_leaf(var_index)))
 
@@ -238,13 +240,24 @@ compile_expression(expr::ExprLike, valuation::Valuation)::Function =
     compile_expression(expr, variable_indices(valuation))
 
 """
+    compile_generic_expression(expr::ExprLike, var_index::AbstractDict{Variable, <:Integer})::Function
+
+As [`compile_expression`](@ref), but for value vectors of any number type that has the
+arithmetic of expressions, e.g. intervals. A constant expression returns a `Float64`.
+"""
+function compile_generic_expression(expr::ExprLike, var_index::AbstractDict{Variable, <:Integer})::Function
+    g = _compile_expr(expr, _full_leaf(var_index))
+    return vals -> g(vals, vals)
+end
+
+"""
     compile_constraint(constr::Constraint, var_index::AbstractDict{Variable, <:Integer})::Function
     compile_constraint(constr::Constraint, valuation::Valuation)::Function
 
 Compile `constr` into a closure `vals::Vector{Float64} -> Bool`. The value
 vector follows the same contract as in [`compile_expression`](@ref). The result
-agrees with `evaluate(constr, valuation)` (the same `round4` is applied to both
-sides of every atomic comparison).
+agrees with `evaluate(constr, valuation)` (the same `round4` is applied to the
+difference in each comparison).
 """
 compile_constraint(constr::Constraint, var_index::AbstractDict{Variable, <:Integer})::Function =
     _make_full_wrapper(_compile_constraint(constr, _full_leaf(var_index)))
@@ -264,6 +277,9 @@ over a tuple, by contrast, falls back to a slow allocating path beyond 32
 elements).
 """
 const FullFn = FunctionWrapper{Float64, Tuple{Vector{Float64}}}
+
+"Concrete type of a compiled constraint, see [`FullFn`](@ref)."
+const ConstraintFn = FunctionWrapper{Bool, Tuple{Vector{Float64}}}
 
 """
     compile_expressions(exprs, var_index)::Vector{FullFn}
@@ -333,20 +349,3 @@ end
 
 compile_partial_expressions(exprs, valuation::Valuation, partial::Assignment)::Vector{PartialFn} =
     compile_partial_expressions(exprs, variable_indices(valuation), partial_variable_indices(partial))
-
-
-"""
-    compile_partial_constraint(constr, full_index, partial_index)::Function
-    compile_partial_constraint(constr::Constraint, valuation::Valuation, partial::Assignment)::Function
-
-Compile `constr` into a closure `(full, partial)::Vector{Float64} -> Bool` using
-the same two-vector convention as [`compile_partial_expression`](@ref).
-"""
-function compile_partial_constraint(constr::Constraint,
-                                    full_index::AbstractDict{Variable, <:Integer},
-                                    partial_index::AbstractDict{Variable, <:Integer})::Function
-    return _compile_constraint(constr, _partial_leaf(full_index, partial_index))
-end
-
-compile_partial_constraint(constr::Constraint, valuation::Valuation, partial::Assignment)::Function =
-    compile_partial_constraint(constr, variable_indices(valuation), partial_variable_indices(partial))

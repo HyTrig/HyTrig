@@ -21,8 +21,9 @@ This file contains all grammar rules needed to parse a strategy formula.
 - `strategy_grammar`: Grammar rules for strategies.
 - `expression_operator_strength`: Operator binding strength for expressions.
 - `constraint_operator_strength`: Operator binding strength for constraints.
-- `strategy_operator_strength`: Operator binding strength for strategies.
 - `operator_type_to_strength`: Maps types of operators to their strength rankings.
+- `sign_strength`: Binding strength of the sign of an expression.
+- `right_associative`: Operators that associate to the right.
 - `level_to_grammar`: A map from parse levels to their corresponding grammars.
 
 # Authors:
@@ -46,11 +47,6 @@ struct GrammarRule
     right_tokens::Vector{Union{Token, Type}}
     parse::Function
 end
-
-# redefine comparison
-Base.:(==)(x::GrammarRule, y::GrammarRule) = (
-    x.parse == y.parse
-)
 
 """
 A vector of partially parsed tokens. The tokens can be either `Token`s or `ASTNode`s.
@@ -110,7 +106,7 @@ end
 """
 The grammar for pre parsing. This grammar is used to parse constant tokens into their corresponding AST nodes before applying the main grammar rules.
 """
-pre_parse_grammar::Grammar = Dict([
+const pre_parse_grammar::Grammar = Dict([
     # expr -> var
     (VariableToken, [GrammarRule([], [], _parse_variable)]),
     # state -> location
@@ -148,7 +144,7 @@ end
 """
 The grammar for parsing expressions.
 """
-expression_grammar::Grammar = Dict([
+const expression_grammar::Grammar = Dict([
     # expr -> ( expr )
     (VariableNode, [GrammarRule([SeparatorToken("(")], [SeparatorToken(")")], _parse_bracket)]),
     # expr -> ( expr )
@@ -333,15 +329,6 @@ const constraint_operator_strength::Dict{String, Int} = Dict([
 ])
 
 """
-The binding strength of operators for strategies.
-"""
-const strategy_operator_strength::Dict{String, Int} = Dict([
-    ("and", 20),
-    ("or", 10),
-    ("imply", 0)
-])
-
-"""
 A map from types of operators to their strength rankings.
 This is used to determine the order of operations when parsing.
 """
@@ -353,6 +340,16 @@ const operator_type_to_strength::Dict{Type, Dict{String, Int}} = Dict([
 ])
 
 
+
+"""
+The binding strength of the sign in `-x`. It is weaker than a power, so `-x^2` is `-(x^2)`.
+"""
+const sign_strength::Int = 10
+
+"""
+All operators that associate to the right, so `a -> b -> c` is `a -> (b -> c)`.
+"""
+const right_associative::Set{String} = Set(["->"])
 
 """
     ParseLevel
@@ -410,3 +407,5 @@ Create a ParseError with message `msg`.
 struct ParseError <: Exception
     msg::AbstractString
 end
+
+Base.showerror(io::IO, e::ParseError) = print(io, e.msg)

@@ -1,69 +1,72 @@
 """
-TODO: document this file by filling out the form below
+    state.jl
 
-    File Name
-    
-File description.
+State formulas of hybrid ATL: locations, constraints, `deadlock` and their Boolean
+combinations.
 
 # Types:
-- `MyType`: Description of MyType.
-
-# Constants:
-- `my_constant::Int`: Description of my_constant.
+- `State_Formula`: Abstract type of all state formulas.
+- `State_Location`, `State_Constraint`, `State_Deadlock`: Atomic state formulas.
+- `State_And`, `State_Or`, `State_Not`, `State_Imply`: Boolean combinations.
 
 # Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+- `get_all_constraints(formula::State_Formula)::Set{Constraint}`: All constraints in a formula.
+- `mentions_deadlock(formula::State_Formula)::Bool`: Whether a formula contains `deadlock`.
+- `state_to_string(formula::State_Formula)::String`: Pretty-print a formula.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 export State_Formula, State_Location, State_Constraint, State_And, State_Or, State_Not, State_Imply, State_Deadlock
-export get_all_constraints, formula_to_rect_formula, state_to_string
+export get_all_constraints, mentions_deadlock, state_to_string
 
-# abstract type for all state formulas
+"Abstract type of all state formulas."
 abstract type State_Formula <: Logic_Formula end
 
-# TODO: add type documentation
+"The game is in the location `proposition`."
 struct State_Location <: State_Formula
     proposition::Symbol
 end
 
-# TODO: add type documentation
+"The variables satisfy `constraint`."
 struct State_Constraint <: State_Formula
     constraint::Constraint
 end
 
-# TODO: add type documentation
+"The conjunction `left && right`."
 struct State_And <: State_Formula
     left::State_Formula
     right::State_Formula
 end
 
-# TODO: add type documentation
+"The disjunction `left || right`."
 struct State_Or <: State_Formula
     left::State_Formula
     right::State_Formula
 end
 
-# TODO: add type documentation
+"The negation `!formula`."
 struct State_Not <: State_Formula
     formula::State_Formula
 end
 
-# TODO: add type documentation
+"The implication `left -> right`."
 struct State_Imply <: State_Formula
     left::State_Formula
     right::State_Formula
 end
 
-struct State_Deadlock <: State_Formula 
+"The play is stuck: time cannot pass and no agent can take an edge."
+struct State_Deadlock <: State_Formula
 end
 
+"""
+    get_all_constraints(formula::State_Formula)::Set{Constraint}
+
+The constraints in a formula.
+"""
 function get_all_constraints(formula::State_Formula)::Set{Constraint}
     @match formula begin
         State_Location(_) => Set{Constraint}()
@@ -76,17 +79,27 @@ function get_all_constraints(formula::State_Formula)::Set{Constraint}
     end
 end
 
-# TODO: add function documentation
-function formula_to_rect_formula(formula::State_Formula)::State_Formula
+"""
+    mentions_deadlock(formula::State_Formula)::Bool
+
+Whether `deadlock` occurs in a formula.
+"""
+function mentions_deadlock(formula::State_Formula)::Bool
     @match formula begin
-        State_Location(_) => formula
-        State_Constraint(constraint) => State_Constraint(constraint_to_rect_constraint(constraint))
-        State_And(left, right) => State_And(formula_to_rect_formula(left), formula_to_rect_formula(right))
-        _ => throw(ArgumentError("$(state_to_string(formula)) not a rectangular state formula."))
+        State_Deadlock() => true
+        State_Not(subformula) => mentions_deadlock(subformula)
+        State_And(left, right) => mentions_deadlock(left) || mentions_deadlock(right)
+        State_Or(left, right) => mentions_deadlock(left) || mentions_deadlock(right)
+        State_Imply(left, right) => mentions_deadlock(left) || mentions_deadlock(right)
+        _ => false
     end
 end
 
-# TODO: add function documentation
+"""
+    state_to_string(formula::State_Formula)::String
+
+Pretty-print a formula in the syntax that the parser reads.
+"""
 function state_to_string(formula::State_Formula)::String
     @match formula begin
         State_Location(loc) => String(loc)
@@ -95,6 +108,6 @@ function state_to_string(formula::State_Formula)::String
         State_Or(left, right) => "($(state_to_string(left)) || $(state_to_string(right)))"
         State_Not(subformula) => "!$(state_to_string(subformula))"
         State_Imply(left, right) => "($(state_to_string(left)) -> $(state_to_string(right)))"
-        State_Deadlock() => "Deadlock"
+        State_Deadlock() => "deadlock"
     end
 end

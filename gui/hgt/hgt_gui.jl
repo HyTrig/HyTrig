@@ -3,11 +3,14 @@
 
 This file contains all definitions related to Hybrid Games with Triggers in the GUI of HyTrig.
 
+# Types:
+- `HGT_Result`: A verified query.
+
 # Global variables:
 - `hgt_models::JuliaPropertyMap`: A map to store item models of HGT objects.
-- `hgt_tree::Vector{Union{Node, GUINode}}`: The verification trees of a Hybrid Game with Triggers.
-- `hgt_tree_string::Vector{String}`: The string representation of the verification tree of a Hybrid Game with Triggers.
-- `current_query::Int64`: The index of the currently displayed query in the GUI.
+- `hgt_tree::Vector{Union{GUINode, Nothing}}`: The displayed nodes of the game trees.
+- `hgt_results::Vector{HGT_Result}`: The results of the last verification.
+- `current_query::Int`: The index of the query whose tree is displayed.
 
 # Authors:
 - 
@@ -25,23 +28,36 @@ include("hgt_tree.jl")
 include("hgt_objects.jl")
 
 """
-    hgt_tree::Vector{Union{Node, GUINode}}
+    hgt_tree::Vector{Union{GUINode, Nothing}}
 
-The verification trees of a Hybrid Game with Triggers.
+The displayed node of the game tree of every query, or `nothing` before it is opened or if inconclusive.
+Empty unless the current game was verified.
 """
-hgt_tree::Vector{Union{Node, GUINode}} = []
+hgt_tree::Vector{Union{GUINode, Nothing}} = []
 
 """
-    hgt_tree_string::Vector{String}
+    HGT_Result(formula::String, answer::String, tree::Union{RootNode, Nothing})
 
-The string representation of the verification tree of a Hybrid Game with Triggers.
+A verified query with its answer, `"true"`, `"false"` or the reason why it is inconclusive, and
+its game tree.
 """
-hgt_tree_string::Vector{String} = []
+struct HGT_Result
+    formula::String
+    answer::String
+    tree::Union{RootNode, Nothing}
+end
+
+"""
+    hgt_results::Vector{HGT_Result}
+
+The results of the last verification, in the same order as `hgt_tree`.
+"""
+hgt_results::Vector{HGT_Result} = []
 
 """
     current_query::Int
 
-The index of the currently displayed query in the GUI.
+The index of the query whose tree is displayed, or `-1`.
 """
 current_query::Int = -1
 

@@ -1,28 +1,16 @@
 """
-TODO: document this file by filling out the form below
+    hgt_checker.jl
 
-    File Name
-    
-File description.
-
-# Types:
-- `MyType`: Description of MyType.
-
-# Constants:
-- `my_constant::Int`: Description of my_constant.
-
-# Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+The model checker for Hybrid Games with Triggers: jumps, the game tree, the times at
+which triggers become true, and the search that decides a query.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 include("transitions.jl")
 include("node.jl")
+include("enclosures.jl")
 include("time_to_trigger.jl")
 include("model_checking.jl")

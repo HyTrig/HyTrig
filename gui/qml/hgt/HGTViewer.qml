@@ -35,7 +35,6 @@ GameViewer {
     reset: function() {
         // Reset tree viewer to root
         level = 1;
-        branches.model.clear();
     }
 
     set: function(i) {
@@ -108,7 +107,7 @@ GameViewer {
                 onClicked: {
                     main_window.save_tree_dialog.parentWindow = hgt_viewer;
                     main_window.save_tree_dialog.action = function(path) {
-                        Julia.hgt_save_tree(path);
+                        hgt_game.report(qsTr("An error occurred while saving:"), Julia.hgt_save_tree(decodeURIComponent(path)));
                     }
                     main_window.save_tree_dialog.open();
                     main_window.save_tree_dialog.parentWindow = main_window;

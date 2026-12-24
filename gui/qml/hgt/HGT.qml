@@ -1,5 +1,5 @@
 /**
-* @file qml
+* @file HGT.qml
 * @brief Hybrid Games with Triggers type of game in the HyTrig GUI
 * @authors 
 */
@@ -28,6 +28,15 @@ GameType {
         ListElement { name: "Queries" }
     }
 
+    // Whether a verification is running in the background
+    property bool running: false
+    // Whether the query results belong to the current game
+    property bool results_valid: false
+    // Message of the last verification
+    property string status: ""
+
+    has_trees: results_valid
+
     tab_list: [
         ElementTab {
 
@@ -38,6 +47,7 @@ GameType {
 
             add: function() {
                 hgt_models.agents.appendRow({name: generate_name("agent")});
+                namesChanged();
             }
 
             model: hgt_models.agents
@@ -56,6 +66,7 @@ GameType {
 
             add: function() {
                 hgt_models.actions.appendRow({name: generate_name("action")});
+                namesChanged();
             }
 
             model: hgt_models.actions
@@ -74,7 +85,7 @@ GameType {
 
             add: function() {
                 hgt_models.variables.appendRow({name: generate_name("v"), expression: ""});
-                variableAdded();
+                namesChanged();
             }
 
             model: hgt_models.variables
@@ -118,6 +129,7 @@ GameType {
                     invariant: "",
                     flow: []
                 });
+                namesChanged();
             }
 
             model: hgt_models.locations
@@ -173,9 +185,33 @@ GameType {
             element_name: "Query"
 
             add: function() {
-                hgt_models.queries.appendRow({formula: ""});
-                verified = false;
+                hgt_models.queries.appendRow({formula: "", result: ""});
+                results_valid = false;
             }
+
+            toolbar: [
+                BusyIndicator {
+                    height: cancel_button.height
+                    width: height
+                    running: hgt_game.running
+                    visible: hgt_game.running
+                },
+                Button {
+                    id: cancel_button
+                    text: qsTr("Cancel")
+                    visible: hgt_game.running
+                    onClicked: {
+                        hgt_game.cancel();
+                        status = qsTr("Verification cancelled.");
+                    }
+                },
+                Label {
+                    height: cancel_button.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr(status)
+                    color: results_valid || hgt_game.running ? Material.foreground : Material.hintTextColor
+                }
+            ]
 
             model: hgt_models.queries
             delegate: Elements.Query {
@@ -190,65 +226,35 @@ GameType {
     }
 
     clear: function () {
-        hgt_models.agents.clear();
-        hgt_models.actions.clear();
-        hgt_models.variables.clear();
-        hgt_models.triggers.clear();
-        hgt_models.locations.clear();
-        hgt_models.edges.clear();
-        hgt_models.queries.clear();
-        hgt_models.max_steps = "";
-        hgt_models.time_bound = "";
-        hgt_models.state_formula = "";
-        verified = false;
+        Julia.hgt_clear();
+        reset();
     }
 
     save: function (file) {
-        Julia.hgt_save(file);
+        return report(qsTr("An error occurred while saving:"), Julia.hgt_save(decodeURIComponent(file)));
     }
 
     load: function (file) {
-        clear();
-        var error = Julia.hgt_load(file);
-        // Reset view to show changes done in Julia 
-        action_tab.model = [];
-        action_tab.model = hgt_models.actions;
-        tabs.currentIndex = 0;
-        agent_tab.model = [];
-        agent_tab.model = hgt_models.agents;
-        tabs.currentIndex = 1;
-        variable_tab.model = [];
-        variable_tab.model = hgt_models.variables;
-        tabs.currentIndex = 2;
-        trigger_tab.model = [];
-        trigger_tab.model = hgt_models.triggers;
-        tabs.currentIndex = 3;
-        location_tab.model = [];
-        location_tab.model = hgt_models.locations;
-        tabs.currentIndex = 4;
-        edge_tab.model = [];
-        edge_tab.model = hgt_models.edges;
-        tabs.currentIndex = 5;
-        termination_conditions_tab.max_steps.editingFinished();
-        termination_conditions_tab.time_bound.editingFinished();
-        termination_conditions_tab.state_formula.editingFinished();
-        tabs.currentIndex = 6;
-        query_tab.model = [];
-        query_tab.model = hgt_models.queries;
-        tabs.currentIndex = 7;
-        tabs.currentIndex = tab_bar.currentIndex;
-        verified = false;
+        // The current game is kept if an error occurs
+        var error = Julia.hgt_load(decodeURIComponent(file));
+        if (error == "") {
+            reset();
+        }
         return error;
     }
 
     verify: function () {
-        return Julia.hgt_verify();
+        var error = Julia.hgt_verify();
+        if (error == "") {
+            running = true;
+            results_valid = false;
+            status = qsTr("Checking queries…");
+        }
+        return error;
     }
 
     verification_success: function () {
-        // Open query tab on successful verification
-        query_tab.model = [];
-        query_tab.model = hgt_models.queries;
+        // Open query tab to show the progress of the verification
         tab_bar.currentIndex = 7;
         tabs.currentIndex = 7;
     }
@@ -263,20 +269,107 @@ GameType {
 
     save_trees: function() {
         save_tree_dialog.action = function(path) {
-            Julia.hgt_save_trees(path);
+            report(qsTr("An error occurred while saving:"), Julia.hgt_save_trees(decodeURIComponent(path)));
         }
         save_tree_dialog.open();
     }
 
-    // Signals to notify elements of removals and changes
+    /**
+    * Show an error message unless it is empty
+    * @param    {string}    text - what failed
+    * @param    {string}    error - error message, "" on success
+    * @return   {bool}      whether there was no error
+    */
+    function report(text, error) {
+        if (error != "") {
+            error_dialog.text = text;
+            error_dialog.informativeText = error;
+            error_dialog.open();
+        }
+        return error == "";
+    }
 
-    signal actionRemoved(string name)
-    signal agentRemoved(string name)
-    signal agentRenamed(int index, string name)
-    signal locationRemoved(string name)
-    signal locationRenamed(int index, string name)
-    signal variableAdded()
-    signal variableRemoved(int index, string name)
-    signal variableRenamed(int index, string name, string old_name)
+    /**
+    * Show another game after it was changed in Julia
+    * @return   void
+    */
+    function reset() {
+        running = false;
+        results_valid = false;
+        status = "";
+        termination_conditions_tab.refresh();
+        namesChanged();
+    }
+
+    /**
+    * Stop the running verification
+    * @return   void
+    */
+    function cancel() {
+        Julia.hgt_cancel();
+        running = false;
+    }
+
+    /**
+    * Update references to an element after it was renamed
+    * @param    {string}    kind - "agent", "action", "location" or "variable"
+    * @param    {string}    old_name - previous name
+    * @param    {string}    new_name - new name
+    * @return   void
+    */
+    function renamed(kind, old_name, new_name) {
+        Julia.hgt_rename(kind, old_name, new_name);
+        namesChanged();
+    }
+
+    /**
+    * Clear references to an element after it was removed
+    * @param    {string}    kind - "agent", "action", "location" or "variable"
+    * @param    {string}    name - name of the removed element
+    * @return   void
+    */
+    function removed(kind, name) {
+        Julia.hgt_removed(kind, name);
+        namesChanged();
+    }
+
+    // Signal to revalidate fields after names of variables, agents, actions or locations changed
+    signal namesChanged()
+
+    // Poll the background verification, which only runs during these calls
+    Timer {
+        interval: 10
+        running: hgt_game.running
+        repeat: true
+        onTriggered: {
+            var response = Julia.hgt_poll();
+            if (response == "") {
+                return;
+            }
+            var data = JSON.parse(response);
+            hgt_game.running = false;
+            hgt_game.status = data.message;
+            if (data.status == "done") {
+                var queries = hgt_models.queries;
+                for (var i = 0; i < data.results.length && i < queries.rowCount(); i++) {
+                    queries.setData(queries.index(i, 0), data.results[i], hgt_models.role_result);
+                }
+                hgt_game.results_valid = true;
+            }
+        }
+    }
+
+    // Hide results once the game differs from the verified one
+    Timer {
+        interval: 1000
+        running: hgt_game.results_valid
+        repeat: true
+        onTriggered: {
+            if (!Julia.hgt_results_current()) {
+                hgt_game.results_valid = false;
+                hgt_game.status = qsTr("The game changed after verification. Verify again.");
+            }
+        }
+    }
 
 }

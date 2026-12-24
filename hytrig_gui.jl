@@ -1,22 +1,12 @@
-"""
-    HyTrig GUI
-
-This script runs a GUI with QML. The GUI allows to create, edit, save, load and verify hybrid games with triggers.
-
-# Authors:
-- 
-"""
-
 using Pkg
 
-Pkg.activate(".")
-Pkg.instantiate()
+Base.active_project() == joinpath(@__DIR__, "Project.toml") || Pkg.activate(@__DIR__)
 
-using JSON3, DataStructures, QML, StructTypes, Logging
+
+using JSON3, DataStructures, QML, Logging
 
 include("src/hgtmc.jl")
 using .HgtMc
-using .HgtMc: parse
 
 include("gui/gui.jl")
 
@@ -52,14 +42,27 @@ end
 global_logger(ListModelResetLogger(current_logger()))
 
 @qmlfunction hgt_set_tree hgt_up_tree hgt_down_tree hgt_save_tree hgt_save_trees
-@qmlfunction hgt_is_formula hgt_is_closed hgt_name_available hgt_save hgt_load hgt_verify
-@qmlfunction mhg_is_formula mhg_name_available mhg_save mhg_load mhg_verify
+@qmlfunction hgt_is_formula hgt_is_closed hgt_name_available hgt_rename hgt_removed
+@qmlfunction hgt_save hgt_load hgt_clear hgt_verify hgt_poll hgt_cancel hgt_results_current
+@qmlfunction phg_name_available phg_is_formula phg_is_condition phg_rename phg_removed
+@qmlfunction phg_save phg_load phg_clear phg_verify phg_poll phg_results_current
 
+smoke = ARGS == ["--smoke-test"]
+const smoke_passed = Ref(false)
+smoke_success() = (smoke_passed[] = true)
+@qmlfunction smoke_success
+smoke_dir = smoke ? mktempdir() : ""
 loadqml(
-    qml_file,
+    smoke ? joinpath(@__DIR__,"test","Workflow.qml") : qml_file,
+    smoke_dir=smoke_dir,
+    smoke_example=joinpath(@__DIR__,"examples/hgt/small_examples/bouncing_ball.json"),
+    # A location of this example that an edge uses
+    smoke_location=smoke ? JSON3.read(read(joinpath(@__DIR__,"examples/hgt/small_examples/bouncing_ball.json"), String)).edges[1].source : "",
     roles=roles,
     hgt_models=hgt_models,
-    mhg_models=mhg_models,
+    phg_models=phg_models,
+    smoke_phg_example=joinpath(@__DIR__,"examples/phg/jump.json"),
 )
 
 exec()
+smoke && !smoke_passed[] && exit(1)

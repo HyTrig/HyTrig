@@ -1,4 +1,4 @@
-# HyTrig model checker — Julia 1.10 + Python 3 (>= 3.11) + Qt/X11 runtime for the QML GUI.
+# HyTrig model checker — Julia 1.10 + Qt/X11 runtime for the QML GUI.
 #
 # Build:
 #   docker build -t hytrig .
@@ -14,11 +14,9 @@
 
 FROM julia:1.10-bookworm
 
-# Debian 12 (bookworm) ships Python 3.11 as python3.
-# The remaining packages are the OpenGL/X11/xcb runtime libraries that the
+# These packages are the OpenGL/X11/xcb runtime libraries that the
 # Qt6 binaries bundled by QML.jl need to load, plus build tools for CxxWrap.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        python3 \
         build-essential \
         libgl1 \
         libopengl0 \
@@ -51,13 +49,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libdbus-1-3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Make `python` resolve to python3 as well.
-RUN ln -s /usr/bin/python3 /usr/local/bin/python
-
 WORKDIR /app
 
 # Install Julia dependencies first so this layer is cached across source edits.
-COPY Project.toml ./
+# Manifest.toml pins the exact version of every package.
+COPY Project.toml Manifest.toml ./
 RUN julia --project=/app -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
 
 # Copy the rest of the project.

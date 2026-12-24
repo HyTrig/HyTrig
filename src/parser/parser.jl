@@ -19,7 +19,9 @@ using ..ModelChecker.HybridATL
 include("formula_parser/formula_parser.jl")
 @reexport using .FormulaParser
 
-export parse
+export parse, parse_polynomial
+
+include("formula_parser/polynomial.jl")
 
 """
     parse(str::String, bindings::Bindings, level::ParseLevel)::Union{Strategy_Formula, State_Formula, Constraint, ExprLike, Nothing}
@@ -50,6 +52,7 @@ function parse(str::String, bindings::Bindings, level::ParseLevel)::Union{Strate
         end
     end
 
+    ast isa Union{AgentList, Agents} && throw(ParseError("An agent list needs a temporal operator and a state formula."))
     formula = _to_logic(ast)
 
     if level == expression 
@@ -133,12 +136,6 @@ function _to_logic(node::ConstraintBinaryOperation)::Constraint
         "&&" => And(_to_logic(node.left_child), _to_logic(node.right_child))
         "||" => Or(_to_logic(node.left_child), _to_logic(node.right_child))
         "->" => Imply(_to_logic(node.left_child), _to_logic(node.right_child))
-    end
-end
-
-function _to_logic(node::StateUnaryOperation)::State_Formula
-    @match node.unary_operation begin
-        "!" => State_Not(_to_logic(node.child))
     end
 end
 

@@ -91,11 +91,41 @@ end
 
     # test error handling
     @test_throws TokenizeError("'10.' is an invalid number.") tokenize("10.", Bindings([], [], []))
-    @test_throws TokenizeError("'+-' is an invalid sequence of symbols.") tokenize("a+-b", Bindings([], [], ["a", "b"]))
+    @test_throws TokenizeError("'===' is an invalid sequence of symbols.") tokenize("a === b", Bindings([], [], ["a", "b"]))
+    @test_throws TokenizeError("'&' is an invalid sequence of symbols.") tokenize("a & b", Bindings([], [], ["a", "b"]))
     @test_throws TokenizeError("''' is an invalid starting symbol.") tokenize("a'b", Bindings([], [], ["a", "b"]))
     @test_throws TokenizeError("'_' is an invalid starting symbol.") tokenize("a && _b", Bindings([], [], ["a", "b"]))
     @test_throws TokenizeError("'a' is not defined in bindings.") tokenize("a", Bindings([], [], []))
     @test_throws TokenizeError("'and' is not defined in bindings.") tokenize("true and false", Bindings([], [], []))
+end
+
+types(input, variables=["a", "b"]) = [token.type for token in tokenize(input, Bindings(["A"], ["l"], variables))]
+
+@testset "Operators without spaces" begin
+    @test types("a+-b") == ["a", "+", "-", "b"]
+    @test types("a>-1") == ["a", ">", "-", "1"]
+    @test types("a<-1&&!l") == ["a", "<", "-", "1", "&&", "!", "l"]
+    @test types("a>=-1||!!l") == ["a", ">=", "-", "1", "||", "!", "!", "l"]
+    @test types("a*-b/-a^-1") == ["a", "*", "-", "b", "/", "-", "a", "^", "-", "1"]
+    @test types("l->!l") == ["l", "->", "!", "l"]
+    # The longest operator comes first
+    @test types("a->-b") == ["a", "->", "-", "b"]
+    @test types("a--b") == ["a", "-", "-", "b"]
+    @test types("<<>>F!l") == ["<<>>", "F", "!", "l"]
+    @test types("<<A>>F a<=-1") == ["<<", "A", ">>", "F", "a", "<=", "-", "1"]
+    @test types(" a") == ["a"]
+end
+
+@testset "Names" begin
+    @test all(is_name, ["x", "x_1", "Agent", "f", "deadlocked"])
+    @test !any(is_name, ["", "F", "G", "min", "max", "sin", "true", "deadlock", "1x", "_x", "x y", "x-1", "ä"])
+    error_text(bindings) = try tokenize("a", bindings); "" catch e; sprint(showerror, e) end
+    @test error_text(Bindings(["a"], [], ["a", "b"])) == "The name 'a' is used for an agent and for a variable."
+    @test error_text(Bindings([], ["a"], ["a"])) == "The name 'a' is used for a location and for a variable."
+    @test error_text(Bindings(["a"], ["a"], [])) == "The name 'a' is used for an agent and for a location."
+    @test error_text(Bindings(["b"], ["c"], ["a"])) == ""
+    # Symbols of more than one byte are rejected but not split
+    @test_throws TokenizeError("'ä' is an invalid starting symbol.") tokenize("a + ä", Bindings([], [], ["a"]))
 end
 
 end

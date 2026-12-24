@@ -13,7 +13,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 
 import "hgt" as HGT
-import "mhg" as MHG
+import "phg" as PHG
 import "util"
 
 // HyTrig application window
@@ -29,14 +29,26 @@ ApplicationWindow {
     title: qsTr("HyTrig")
     visible: true
 
+    property bool close_confirmed: false
+    onClosing: function(event) {
+        if (close_confirmed) return
+        event.accepted = false
+        if (save_changes_dialog.visible || save_dialog.visible) return
+        save_changes_dialog.action = function() {
+            close_confirmed = true
+            main_window.close()
+        }
+        save_changes_dialog.cancel = function() {}
+        save_changes_dialog.open()
+    }
+
     property string current_file: ""
-    property bool verified: false
     property alias save_tree_dialog: save_tree_dialog
 
     readonly property GameType game: game_types[game_type_selector.previous_index]
     readonly property list<GameType> game_types: [
         HGT.HGT { id: hgt_game },
-        MHG.MHG { id: mhg_game }
+        PHG.PHG { id: phg_game }
     ]
 
     readonly property string icon_path: "icons/" + (Material.theme == Material.Dark ? "dark/" : "light/")
@@ -87,7 +99,6 @@ ApplicationWindow {
                     save_changes_dialog.action = function(x) {
                         game.clear();
                         current_file = "";
-                        verified = false;
                     };
                     save_changes_dialog.cancel = function(x) {};
                     save_changes_dialog.open();
@@ -118,7 +129,7 @@ ApplicationWindow {
                         save_dialog.action = function(x) {};
                         save_dialog.open();
                     } else {
-                        game.save(current_file);
+                        if (game.save(current_file) === false) return;
                     }
                 }
             }
@@ -139,13 +150,7 @@ ApplicationWindow {
                 id: close_action
                 text: qsTr("Exit")
                 shortcut: "Ctrl+Q"
-                onTriggered: {
-                    save_changes_dialog.action = function(x) {
-                        main_window.close();
-                    };
-                    save_changes_dialog.cancel = function(x) {};
-                    save_changes_dialog.open();
-                }
+                onTriggered: main_window.close()
             }
             
         }
@@ -172,7 +177,6 @@ ApplicationWindow {
                         error_dialog.informativeText = error;
                         error_dialog.open();
                     } else {
-                        verified = true;
                         game.verification_success();
                     }
                 }
@@ -207,17 +211,11 @@ ApplicationWindow {
             
             title: qsTr("Help")
 
-            // TODO: add guide
-            // TODO: add HGT and MHG reference
-
             Action {
                 id: about_action
                 text: qsTr("About")
                 onTriggered: {
-                    // TODO: add about dialog
-                    error_dialog.text = qsTr("Not yet implemented.")
-                    error_dialog.informativeText = qsTr("This dialog will show information about the application, the GitHub repo and authors.");
-                    error_dialog.open();
+                    about_dialog.open();
                 }
             }
 
@@ -354,17 +352,16 @@ ApplicationWindow {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.margins: 10
-                model: ["Hybrid Game with Triggers", "Monotonic Hybrid Game"]
+                model: ["Hybrid Game with Triggers", "Polynomial Hybrid Game"]
                 
                 onActivated: {
                     if (previous_index != currentIndex) {
                         // Prompt to save changes if necessary
                         save_changes_dialog.action = function(x) {
                             game.clear();
-                            previous_index = currentIndex;
+                            previous_index = currentIndex; tab_bar.currentIndex = 0; tabs.currentIndex = 0;
                             current_file = "";
-                            verified = false;
-                        }
+                            }
                         save_changes_dialog.cancel = function(x) {
                             game_type_selector.currentIndex = previous_index;
                         }
@@ -383,7 +380,7 @@ ApplicationWindow {
                 width: parent.width
                 anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.bottom: verified ? save_trees_button.top : parent.bottom
+                anchors.bottom: game.has_trees ? save_trees_button.top : parent.bottom
                 anchors.margins: 10
 
                 text: qsTr("Verify")
@@ -403,7 +400,7 @@ ApplicationWindow {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 10
-                visible: verified
+                visible: game.has_trees
 
                 text: qsTr("Save trees")
 
@@ -460,7 +457,7 @@ ApplicationWindow {
                         save_dialog.action = action;
                         save_dialog.open();
                     } else {
-                        game.save(current_file);
+                        if (game.save(current_file) === false) return;
                         action(current_file);
                     }
                     break;
@@ -493,7 +490,7 @@ ApplicationWindow {
 
         onAccepted: {
             var path = selectedFile.toString();
-            game.save(path);
+            if (game.save(path) === false) return;
             current_file = path;
             action(path);
         }
@@ -528,6 +525,19 @@ ApplicationWindow {
 
     MessageDialog {
 
+        id: about_dialog
+        parentWindow: main_window
+
+        title: qsTr("About HyTrig")
+        text: qsTr("HyTrig")
+        informativeText: qsTr("A model checker for Hybrid Games with Triggers and Polynomial Hybrid Games. See README.md for the syntax of formulas and PHG.md for polynomial games.")
+
+        buttons: MessageDialog.Ok
+
+    }
+
+    MessageDialog {
+
         id: error_dialog
         parentWindow: main_window
 
@@ -557,10 +567,7 @@ ApplicationWindow {
         defaultSuffix: "md"
 
         onAccepted: {
-            var path = selectedFile.toString();
-            game.save(path);
-            current_file = path;
-            action(path);
+            action(selectedFile.toString());
         }
 
     }

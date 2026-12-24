@@ -1,37 +1,29 @@
 """
-TODO: document this file by filling out the form below
+    model_checker.jl
 
-    File Name
-    
-File description.
-
-# Types:
-- `MyType`: Description of MyType.
-
-# Constants:
-- `my_constant::Int`: Description of my_constant.
-
-# Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+The module of the two model checkers. The checker for Hybrid Games with Triggers follows
+the plays numerically, the checker for Polynomial Hybrid Games is exact.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 module ModelChecker
 
 using DifferentialEquations, Match, Reexport, DataStructures
+using DifferentialEquations.SciMLBase: check_error
+using FunctionWrappers: FunctionWrapper
 
 include("../hybrid_atl/hybrid_atl.jl")
 @reexport using .HybridATL
 
+include("../real_arithmetic/real_arithmetic.jl")
+import .RealArithmetic as RA
+
 include("evaluation.jl")
 include("evolution.jl")
 include("hgt/hgt_checker.jl")
-include("mhg/mhg_checker.jl")
+include("phg/phg_checker.jl")
 
 end

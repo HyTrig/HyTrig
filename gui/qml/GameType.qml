@@ -16,19 +16,22 @@ Item {
     required property list<Item> tab_list
     required property GameViewer game_viewer
 
+    // Whether there are game trees of the current game to save
+    property bool has_trees: false
+
     // Function for clearing the current game, no return value
     required property var clear
 
-    // Function for saving the current game, no return value
+    // Function for saving the current game, returns false if an error occurred
     required property var save
 
     // Function for loading a saved game, returns "" on success, error message otherwise
     required property var load
 
-    // Function for verifying the current game, returns "" on success, error message otherwise
+    // Function for starting to verify the current game, returns "" on success, error message otherwise
     required property var verify
 
-    // Function called after successful verification, no retrun value
+    // Function called after the verification was started, no return value
     required property var verification_success
 
     // Function for generating a free name, returns new name based on an input

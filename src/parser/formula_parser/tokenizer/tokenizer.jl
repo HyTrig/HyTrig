@@ -8,6 +8,7 @@ Uses tokens defined by [`tokens.jl`].
 
 # Functions:
 - `tokenize(str::String, bindings::Bindings)::Vector{Token}`: Returns the tokenized string as an array of tokens.
+- `is_name(str::AbstractString)::Bool`: Whether a string can name an agent, a location or a variable.
 
 # Types:
 - `Bindings`: Contains all binded names.
@@ -19,7 +20,7 @@ Uses tokens defined by [`tokens.jl`].
 
 module Tokenizer
 
-export Bindings, tokenize, TokenizeError
+export Bindings, tokenize, TokenizeError, is_name
 
 include("tokens.jl")
 
@@ -48,14 +49,14 @@ function Bindings(agents::Vector, locations::Vector, variables::Vector)::Binding
 end
 
 # set of all valid separators
-separators::Vector{String} = Vector([
+const separators::Vector{String} = Vector([
     ",",
     "(",
     ")"
 ])
 
 # mapping of all keywords to their type of token
-keywords::Dict{String, Type} = Dict([
+const keywords::Dict{String, Type} = Dict([
     ("F",     QuantifierToken),
     ("G",     QuantifierToken),
 
@@ -75,7 +76,7 @@ keywords::Dict{String, Type} = Dict([
 ])
 
 # mapping of all operators to their type of token
-operators::Dict{String, Type} = Dict([
+const operators::Dict{String, Type} = Dict([
     ("+",  ExpressionBinaryOperatorToken),
     ("*",  ExpressionBinaryOperatorToken),
     ("/",  ExpressionBinaryOperatorToken),
@@ -105,26 +106,25 @@ operators::Dict{String, Type} = Dict([
     ("[[]]", EmptyListToken)
 ])
 
-# all symbols that occur in separators
-separator_symbols::Vector{Char} = Vector(union(
-    collect(Iterators.flatten(collect(separators)))
-))
-
 # all symbols that occur in operators
-operator_symbols::Vector{Char} = Vector(union(
-    collect(Iterators.flatten(keys(operators)))
-))
+const operator_symbols::Set{Char} = Set(Iterators.flatten(keys(operators)))
 
-# all allowed symbols for custom tokens
-unreserved_symbols::Vector{Char} = Vector(union(
-    collect(Iterators.map(x -> Char(x), 65:90)),        # symbols A-Z
-    collect(Iterators.map(x -> Char(x), 97:122))        # symbols a-z
-))
+# length of the longest operator
+const longest_operator::Int = maximum(length, keys(operators))
 
-# numeric symbols
-numeric_symbols::Vector{Char} = Vector(union(
-    collect(Iterators.map(x -> Char(x), 48:57)),        # symbols 0-9
-))
+_is_letter(symbol::Char)::Bool = 'a' <= symbol <= 'z' || 'A' <= symbol <= 'Z'
+_is_name_symbol(symbol::Char)::Bool = _is_letter(symbol) || isdigit(symbol) || symbol == '_'
+_is_numeric_symbol(symbol::Char)::Bool = isdigit(symbol) || symbol == '.'
+
+"""
+    is_name(str::AbstractString)::Bool
+
+Whether `str` can name an agent, a location or a variable. Names consist of letters, digits and
+underscores and start with a letter. Keywords such as `F` or `min` are reserved.
+"""
+function is_name(str::AbstractString)::Bool
+    return !isempty(str) && _is_letter(first(str)) && all(_is_name_symbol, str) && !haskey(keywords, str)
+end
 
 """
     tokenize(str::String, bindings::Bindings)::Vector{Token}
@@ -145,85 +145,89 @@ julia> tokenize("a + b", Bindings([], [], ["a", "b"]))
 ```
 """
 function tokenize(str::String, bindings::Bindings)::Vector{Token}
-    if intersect(bindings.agents, bindings.locations, bindings.variables) != Set()
-        throw(TokenizeError("A name is binded ambiguously."))
-    end
-
-    # split string by ' ' characters and call tokenize on all substrings
-    split_input::Vector{SubString{String}} = split(str)
-    if length(split_input) != 1
-        tokens::Vector{Token} = Vector{Token}(undef, 0)
-        for substring in split_input
-            append!(tokens, tokenize(String(substring), bindings))
-        end
-        return tokens
-    end
-
-    # determine current set of symbols
-    current_symbols::Vector{Char} = Char[]
-    current_type::Type = Nothing
-    if str[1] in separator_symbols
-        current_symbols = Vector([])
-        current_type = SeparatorToken
-    elseif str[1] in operator_symbols
-        current_symbols = operator_symbols
-        current_type = OperatorToken
-    elseif str[1] in unreserved_symbols
-        current_symbols = union(unreserved_symbols, numeric_symbols, ['_'])
-        current_type = CustomToken
-    elseif isnumeric(str[1])
-        current_symbols = union(numeric_symbols, ['.'])
-        current_type = NumericToken
-    else
-        throw(TokenizeError("'$(str[1])' is an invalid starting symbol."))
-    end
-
-    # get longest substring of symbols in the current set of symbols
-    for i in (firstindex(str) + 1):lastindex(str)
-        if !(str[i] in current_symbols)
-            try
-                return Vector{Token}([_convert_to_token(str[1:(i - 1)], current_type, bindings); tokenize(str[i:end], bindings)])
-            catch e
-                throw(e)
-            end
+    _check_bindings(bindings)
+    symbols::Vector{Char} = collect(str)
+    tokens::Vector{Token} = Token[]
+    i::Int = 1
+    while i <= length(symbols)
+        symbol::Char = symbols[i]
+        if isspace(symbol)
+            i += 1
+        elseif string(symbol) in separators
+            push!(tokens, SeparatorToken(string(symbol)))
+            i += 1
+        elseif symbol in operator_symbols
+            stop::Int = _end_of_run(symbols, i, in(operator_symbols))
+            append!(tokens, _split_operators(symbols[i:stop]))
+            i = stop + 1
+        elseif _is_letter(symbol)
+            stop = _end_of_run(symbols, i, _is_name_symbol)
+            push!(tokens, _name_token(String(symbols[i:stop]), bindings))
+            i = stop + 1
+        elseif isdigit(symbol)
+            stop = _end_of_run(symbols, i, _is_numeric_symbol)
+            push!(tokens, _numeric_token(String(symbols[i:stop])))
+            i = stop + 1
+        else
+            throw(TokenizeError("'$symbol' is an invalid starting symbol."))
         end
     end
-    
-    return Vector{Token}([_convert_to_token(str, current_type, bindings)])
+    return tokens
 end
 
-function _convert_to_token(token::String, type::Type, bindings::Bindings)::Token
-    if token in separators
-        return SeparatorToken(token)
-    elseif haskey(keywords, token)
-        return get(keywords, token, nothing)(token)
-    elseif haskey(operators, token)
-        return get(operators, token, nothing)(token)
-    end
-
-    if type == NumericToken
-        if _is_valid_numeric(token)
-            return NumericToken(token)
-        else
-            throw(TokenizeError("'$token' is an invalid number."))
-        end
-    elseif type == CustomToken
-        if token in bindings.agents
-            return AgentToken(token)
-        elseif token in bindings.locations
-            return LocationToken(token)
-        elseif token in bindings.variables
-            return VariableToken(token)
-        else
-            throw(TokenizeError("'$token' is not defined in bindings."))
-        end
-    else
-        throw(TokenizeError("'$token' is an invalid sequence of symbols."))
+# A name must have one meaning, as the tokens do not depend on the context
+function _check_bindings(bindings::Bindings)
+    kinds = ("an agent" => bindings.agents, "a location" => bindings.locations, "a variable" => bindings.variables)
+    for (i, (kind, names)) in enumerate(kinds), (other_kind, other_names) in kinds[(i + 1):end]
+        isdisjoint(names, other_names) && continue
+        name = minimum(intersect(names, other_names))
+        throw(TokenizeError("The name '$name' is used for $kind and for $other_kind."))
     end
 end
 
-function _is_valid_numeric(token::String)::Bool
-    return count('.', token) <= 1 && token[end] != '.'
+# index of the last symbol of the run that starts at position i
+function _end_of_run(symbols::Vector{Char}, i::Int, belongs)::Int
+    while i < length(symbols) && belongs(symbols[i + 1])
+        i += 1
+    end
+    return i
+end
+
+# Operators may follow each other without spaces, e.g. in 'x>-1'. The longest one is always taken first.
+function _split_operators(symbols::Vector{Char})::Vector{Token}
+    tokens::Vector{Token} = Token[]
+    i::Int = 1
+    while i <= length(symbols)
+        ends = min(length(symbols), i + longest_operator - 1):-1:i
+        stop = findfirst(stop -> haskey(operators, String(symbols[i:stop])), ends)
+        if isnothing(stop)
+            throw(TokenizeError("'$(String(symbols))' is an invalid sequence of symbols."))
+        end
+        token = String(symbols[i:ends[stop]])
+        push!(tokens, operators[token](token))
+        i = ends[stop] + 1
+    end
+    return tokens
+end
+
+function _name_token(name::String, bindings::Bindings)::Token
+    if haskey(keywords, name)
+        return keywords[name](name)
+    elseif name in bindings.agents
+        return AgentToken(name)
+    elseif name in bindings.locations
+        return LocationToken(name)
+    elseif name in bindings.variables
+        return VariableToken(name)
+    end
+    throw(TokenizeError("'$name' is not defined in bindings."))
+end
+
+function _numeric_token(number::String)::Token
+    if count('.', number) > 1 || number[end] == '.'
+        throw(TokenizeError("'$number' is an invalid number."))
+    end
+    return NumericToken(number)
 end
 
 """
@@ -238,5 +242,7 @@ Create a TokenizeError with message `msg`.
 struct TokenizeError <: Exception
     msg::AbstractString
 end
+
+Base.showerror(io::IO, e::TokenizeError) = print(io, e.msg)
 
 end

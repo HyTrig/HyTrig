@@ -1,93 +1,89 @@
 """
-TODO: document this file by filling out the form below
+    strategy.jl
 
-    File Name
-    
-File description.
+Strategy formulas (queries) of hybrid ATL: `<<A>> F φ`, `<<A>> G φ`, `[[A]] F φ`,
+`[[A]] G φ` and plain state formulas.
 
 # Types:
-- `MyType`: Description of MyType.
-
-# Constants:
-- `my_constant::Int`: Description of my_constant.
+- `Strategy_Formula`: Abstract type of all strategy formulas.
+- `Strategy_to_State`: A state formula used as a strategy formula.
+- `Exist_Always`, `Exist_Eventually`, `All_Always`, `All_Eventually`: The quantified formulas.
 
 # Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+- `get_all_constraints(formula::Strategy_Formula)::Set{Constraint}`: All constraints in a formula.
+- `strategy_to_string(formula::Strategy_Formula)::String`: Pretty-print a formula.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 export Strategy_Formula, Strategy_to_State, Exist_Always, Exist_Eventually, All_Always, All_Eventually
-# export Strategy_And, Strategy_Or, Strategy_Not, Strategy_Imply, Strategy_Deadlock
-export get_all_constraints, formula_to_rect_formula, strategy_to_string
+export get_all_constraints, strategy_to_string
 
-
-# abstract type for all strategy formulas
+"Abstract type of all strategy formulas."
 abstract type Strategy_Formula <: Logic_Formula end
 
-# TODO: add type documentation
+"A state formula as a query. It is evaluated in the initial configuration."
 struct Strategy_to_State <: Strategy_Formula
     formula::State_Formula
 end
 
-# redefine comparison
+# Formulas are equal if their contents are.
 Base.:(==)(x::Strategy_to_State, y::Strategy_to_State) = (
     x.formula == y.formula
 )
 
+"`<<agents>> G formula`: the agents can enforce that the formula holds at all times."
 struct Exist_Always <: Strategy_Formula
     agents::Vector{Agent}
     formula::State_Formula
 end
 
-# redefine comparison
 Base.:(==)(x::Exist_Always, y::Exist_Always) = (
     x.agents == y.agents &&
     x.formula == y.formula
 )
 
-# TODO: add type documentation
+"`<<agents>> F formula`: the agents can enforce that the formula holds at some time."
 struct Exist_Eventually <: Strategy_Formula
     agents::Vector{Agent}
     formula::State_Formula
 end
 
-# redefine comparison
 Base.:(==)(x::Exist_Eventually, y::Exist_Eventually) = (
     x.agents == y.agents &&
     x.formula == y.formula
 )
 
-# TODO: add type documentation
+"`[[agents]] G formula`: the agents cannot prevent that the formula holds at all times."
 struct All_Always <: Strategy_Formula
     agents::Vector{Agent}
     formula::State_Formula
 end
 
-# redefine comparison
 Base.:(==)(x::All_Always, y::All_Always) = (
     x.agents == y.agents &&
     x.formula == y.formula
 )
 
-# TODO: add type documentation
+"`[[agents]] F formula`: the agents cannot prevent that the formula holds at some time."
 struct All_Eventually <: Strategy_Formula
     agents::Vector{Agent}
     formula::State_Formula
 end
 
-# redefine comparison
 Base.:(==)(x::All_Eventually, y::All_Eventually) = (
     x.agents == y.agents &&
     x.formula == y.formula
 )
 
+"""
+    get_all_constraints(formula::Strategy_Formula)::Set{Constraint}
+    get_all_constraints(formulae::Vector{Logic_Formula})::Set{Constraint}
 
+The constraints in one or several formulas.
+"""
 function get_all_constraints(formula::Strategy_Formula)::Set{Constraint}
     @match formula begin
         Strategy_to_State(f) => get_all_constraints(f)
@@ -102,31 +98,17 @@ function get_all_constraints(formulae::Vector{Logic_Formula})::Set{Constraint}
     return reduce(union, Set([get_all_constraints(formula) for formula in formulae]), init=Set{Constraint}())
 end
 
-# TODO: add function documentation
-function formula_to_rect_formula(formula::Strategy_Formula)::Strategy_Formula
-    @match formula begin
-        Strategy_to_State(f) => Strategy_to_State(formula_to_rect_formula(f))
-        Exist_Always(a, f) => Exists_Always(a, formula_to_rect_formula(f))
-        Exist_Eventually(a, f) => Exist_Eventually(a, formula_to_rect_formula(f))
-        All_Always(a, f) => All_Always(a, formula_to_rect_formula(f))
-        All_Eventually(a, f) => All_Eventually(a, formula_to_rect_formula(f))
-    end
-end
+"""
+    strategy_to_string(formula::Strategy_Formula)::String
 
-function agents_to_string(agents::Vector{Agent})
-    str = ""
-    for agent in agents
-        str *= String(agent) * " "
-    end
-    str
-end
-
-function strategy_to_string(formula::Strategy_Formula)
+Pretty-print a formula in the syntax that the parser reads.
+"""
+function strategy_to_string(formula::Strategy_Formula)::String
     @match formula begin
         Strategy_to_State(f) => state_to_string(f)
-        Exist_Always(a, f) => "<<$(agents_to_string(a))>> G $(state_to_string(f))"
-        Exist_Eventually(a, f) => "<<$(agents_to_string(a))>> F $(state_to_string(f))"
-        All_Always(a, f) => "[[$(agents_to_string(a))]] G $(state_to_string(f))"
-        All_Eventually(a, f) => "[[$(agents_to_string(a))]] F $(state_to_string(f))"
+        Exist_Always(a, f) => "<<$(join(a, ", "))>> G $(state_to_string(f))"
+        Exist_Eventually(a, f) => "<<$(join(a, ", "))>> F $(state_to_string(f))"
+        All_Always(a, f) => "[[$(join(a, ", "))]] G $(state_to_string(f))"
+        All_Eventually(a, f) => "[[$(join(a, ", "))]] F $(state_to_string(f))"
     end
 end

@@ -1,0 +1,103 @@
+{
+  "game_type": "PHG",
+  "description": "An operator Op watches a temperature temp; the environment Env may raise an alarm at any time. A clock c has rate exactly 1 in idle and alert. While idle temp drifts at a rate in [-1, 1]; while alert it cools at a rate in [-2, -1]. Op acknowledges an alarm (ack) after c >= 1 and restarts the clock, or shuts the plant down (shutdown) from idle or alert after c >= 1 once temp is low. The alarm edge has guard true and resets nothing, so it may fire in zero time. Minimum time: any moves = 4 consecutive moves take at least min_time = 1, and moves = 3 is not enough. Edges leaving idle are alarm and shutdown, edges leaving alert are ack and shutdown, and safe has no outgoing edge, so shutdown is always the last move. Take any 4 consecutive moves from any state that satisfies the invariant (the invariants are true). They alternate between alarm and ack, except that the last one may be a shutdown, so they contain an ack, then an alarm, then an ack or a shutdown. The ack sets c = 0; the alarm keeps c; the third of these moves needs c >= 1 while c grows at rate 1, so the last two of them take at least 1. Three moves alarm, ack, alarm can take zero time when c >= 1 at the start, so no bound exists for moves = 3, and there is no cycle bound.",
+  "agents": [
+    {
+      "name": "Op"
+    },
+    {
+      "name": "Env"
+    }
+  ],
+  "actions": [
+    {
+      "name": "shutdown"
+    },
+    {
+      "name": "ack"
+    },
+    {
+      "name": "alarm"
+    }
+  ],
+  "variables": [
+    {
+      "name": "c",
+      "constraint": "c == 0"
+    },
+    {
+      "name": "temp",
+      "constraint": "0 <= temp && temp <= 2"
+    }
+  ],
+  "locations": [
+    {
+      "name": "idle",
+      "initial": true,
+      "invariant": "true",
+      "flow": "c == 1 && (-1 <= temp && temp <= 1)"
+    },
+    {
+      "name": "alert",
+      "initial": false,
+      "invariant": "true",
+      "flow": "c == 1 && (-2 <= temp && temp <= -1)"
+    },
+    {
+      "name": "safe",
+      "initial": false,
+      "invariant": "true",
+      "flow": "true"
+    }
+  ],
+  "edges": [
+    {
+      "source": "idle",
+      "target": "alert",
+      "agent": "Env",
+      "action": "alarm",
+      "guard": "true",
+      "jump": "true"
+    },
+    {
+      "source": "idle",
+      "target": "safe",
+      "agent": "Op",
+      "action": "shutdown",
+      "guard": "c >= 1 && temp <= 1",
+      "jump": "true"
+    },
+    {
+      "source": "alert",
+      "target": "idle",
+      "agent": "Op",
+      "action": "ack",
+      "guard": "c >= 1",
+      "jump": "c' == 0"
+    },
+    {
+      "source": "alert",
+      "target": "safe",
+      "agent": "Op",
+      "action": "shutdown",
+      "guard": "c >= 1 && temp <= 0",
+      "jump": "true"
+    }
+  ],
+  "queries": [
+    {
+      "formula": "<<Op>> F safe"
+    },
+    {
+      "formula": "<<Op>> F (safe && temp <= 0)"
+    },
+    {
+      "formula": "[[Env]] G (temp <= 5)"
+    }
+  ],
+  "termination_conditions": {
+    "time_bound": "4",
+    "min_time": "1",
+    "moves": "4"
+  }
+}

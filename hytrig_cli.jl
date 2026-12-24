@@ -1,21 +1,7 @@
-"""
-    HyTrig Command-Line Interface
-
-Interactive command-line front-end for the HyTrig model checker. It lets the user
-pick a Hybrid Game with Triggers (HGT) description in JSON — either by browsing the
-bundled `examples/` directory or by typing an arbitrary file path — runs every query
-declared in that file, and optionally writes the resulting evaluation trees to a
-Markdown log.
-
-Run with:
-
-    julia hytrig_cli.jl
-"""
-
 using Pkg
 
-Pkg.activate(@__DIR__)
-Pkg.instantiate()
+Base.active_project() == joinpath(@__DIR__, "Project.toml") || Pkg.activate(@__DIR__)
+
 
 using Dates
 
@@ -32,22 +18,23 @@ const EXAMPLES_DIR = joinpath(@__DIR__, "examples")
 "Directory into which evaluation-tree logs are written."
 const LOGS_DIR = joinpath(@__DIR__, "logs")
 
-"Directory browsing starts here so the bundled HGT examples are one keystroke away."
-const HGT_EXAMPLES_DIR = joinpath(EXAMPLES_DIR, "hgt")
 
 # --------------------------------------------------------------------------- #
 # File selection
 # --------------------------------------------------------------------------- #
 
 """
-    prompt(message) -> String
+    prompt(message; require_input=false) -> String
 
 Print `message` (without a trailing newline) and return the user's response with
 surrounding whitespace stripped.
 """
-function prompt(message::AbstractString)::String
+function prompt(message::AbstractString; require_input=false)::String
     print(message)
-    return strip(readline())
+    # Keep the newline to distinguish a blank reply from a closed input stream.
+    line = readline(; keep=true)
+    require_input && isempty(line) && throw(ArgumentError("Input ended before a game was selected."))
+    return strip(line)
 end
 
 """
@@ -80,7 +67,7 @@ function select_json_file(start_dir::AbstractString)::String
             println("  $idx. $entry$suffix")
         end
 
-        choice = prompt("\nEnter an index, or a path to a JSON file (relative or absolute): ")
+        choice = prompt("\nEnter an index, or a path to a JSON file (relative or absolute): "; require_input=true)
 
         if isempty(choice)
             println("No input given. Please try again.")
@@ -184,19 +171,28 @@ function has_witness(query::Strategy_Formula, result::Bool)::Bool
 end
 
 """
-    run_queries(game, termination_conditions, queries) -> (results, trees)
+    run_queries(game, termination_conditions, queries, queries_text) -> (results, trees, texts)
 
 Evaluate every query against `game`, printing a per-query summary and the total
-elapsed time. Returns the boolean results and the corresponding evaluation trees,
-aligned by index with `queries`.
+elapsed time. Returns the results, the evaluation trees and the texts of the queries
+that were decided. If the flows cannot be computed reliably then the query is
+inconclusive, and the reason is printed.
 """
-function run_queries(game, termination_conditions, queries)
+function run_queries(game, termination_conditions, queries, queries_text)
     results = Bool[]
+    texts = String[]
     trees = RootNode[]
 
     start = time()
-    for query in queries
-        result, tree, evaluation_time = check_query(game, termination_conditions, query)
+    for (query, text) in zip(queries, queries_text)
+        result, tree, evaluation_time = try
+            check_query(game, termination_conditions, query)
+        catch error
+            error isa Evolution_Error || rethrow()
+            println("\n$(strategy_to_string(query)): inconclusive")
+            println("  ", sprint(showerror, error))
+            continue
+        end
         println("\n$(strategy_to_string(query)): $(result)")
         if has_witness(query, result)
             println(
@@ -208,6 +204,7 @@ function run_queries(game, termination_conditions, queries)
         println("  Evaluation time = ", evaluation_time)
         push!(results, result)
         push!(trees, tree)
+        push!(texts, text)
     end
     elapsed = time() - start
 
@@ -215,7 +212,7 @@ function run_queries(game, termination_conditions, queries)
     println("Total evaluation time = ", elapsed)
     println("*"^60)
 
-    return results, trees
+    return results, trees, texts
 end
 
 """
@@ -246,17 +243,12 @@ end
 # --------------------------------------------------------------------------- #
 
 """
-    main()
+    run_hgt(json_file)
 
-Drive one full session: select a game, evaluate its queries, and optionally save
-the resulting trees.
+Evaluate all queries of the Hybrid Game with Triggers in `json_file` and optionally
+save the resulting trees.
 """
-function main()
-    println("HyTrig — Hybrid Game with Triggers model checker")
-
-    start_dir = isdir(HGT_EXAMPLES_DIR) ? HGT_EXAMPLES_DIR : @__DIR__
-    json_file = select_json_file(start_dir)
-
+function run_hgt(json_file::AbstractString)
     game, termination_conditions, queries, queries_text = parse_hgt_game(json_file)
     println("\nLoaded game from ", json_file)
 
@@ -265,8 +257,59 @@ function main()
         return
     end
 
-    results, trees = run_queries(game, termination_conditions, queries)
-    maybe_save_trees(trees, queries_text, results, json_file)
+    results, trees, texts = run_queries(game, termination_conditions, queries, queries_text)
+    isempty(trees) || maybe_save_trees(trees, texts, results, json_file)
 end
 
-main()
+"""
+    run_phg(json_file)
+
+Evaluate all queries of the Polynomial Hybrid Game in `json_file`. There are no
+evaluation trees for polynomial hybrid games.
+"""
+function run_phg(json_file::AbstractString)
+    game, termination_conditions, queries, queries_text = parse_phg_game(json_file)
+    println("\nLoaded game from ", json_file)
+
+    if isempty(queries)
+        println("The selected file declares no queries; nothing to evaluate.")
+        return
+    end
+
+    elapsed = @elapsed answers = first(check_queries(game, termination_conditions, queries))
+    for (text, answer) in zip(queries_text, answers)
+        println("\n$(text): $(answer)")
+    end
+
+    println("\n" * "*"^60)
+    println("Total evaluation time = ", elapsed)
+    println("*"^60)
+end
+
+"""
+    main()
+
+Drive one full session: select a game and dispatch on its `game_type`.
+"""
+function main()
+    println("HyTrig — model checker for Hybrid Games with Triggers (HGT) and Polynomial Hybrid Games (PHG)")
+
+    start_dir = isdir(EXAMPLES_DIR) ? EXAMPLES_DIR : @__DIR__
+    json_file = isempty(ARGS) ? select_json_file(start_dir) : abspath(only(ARGS))
+
+    game_type = read_game_type(json_file)
+    if game_type == "HGT"
+        run_hgt(json_file)
+    elseif game_type == "PHG"
+        run_phg(json_file)
+    else
+        throw(ArgumentError("Unknown game_type \"$game_type\" in $json_file. Expected \"HGT\" or \"PHG\"."))
+    end
+end
+
+try
+    main()
+catch e
+    println(stderr,"HyTrig: ",sprint(showerror,e))
+    exit(2)
+end

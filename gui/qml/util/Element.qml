@@ -52,6 +52,16 @@ Item {
     ]
 
     height: column.implicitHeight + column.anchors.margins * 2 + back.anchors.margins * 2
+
+    // Make the cells of the grid view at least as high as this element
+    function fit_view() {
+        if (GridView.view && typeof GridView.view.fit === "function") {
+            GridView.view.fit(height);
+        }
+    }
+
+    onHeightChanged: fit_view()
+    Component.onCompleted: fit_view()
     
     Rectangle {
 

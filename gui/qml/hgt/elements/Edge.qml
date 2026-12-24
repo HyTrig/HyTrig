@@ -46,7 +46,11 @@ Element {
                 textRole: "name"
                 valueRole: "name"
 
-                currentIndex: find(edge_frame.model.source)
+                // Depend on count to find the name again when elements are added or removed
+                currentIndex: {
+                    count;
+                    return find(edge_frame.model.source);
+                }
 
                 action: function(x) {
                     edge_frame.model.source = x;
@@ -69,7 +73,11 @@ Element {
                 textRole: "name"
                 valueRole: "name"
 
-                currentIndex: find(edge_frame.model.target)
+                // Depend on count to find the name again when elements are added or removed
+                currentIndex: {
+                    count;
+                    return find(edge_frame.model.target);
+                }
 
                 action: function(x) {
                     edge_frame.model.target = x;
@@ -114,11 +122,7 @@ Element {
 
                 Connections {
                     target: hgt_game
-                    function onVariableRenamed(index, name) {
-                        edge_guard_field.textChanged();
-                        edge_guard_field.editingFinished();
-                    }
-                    function onVariableRemoved(index) {
+                    function onNamesChanged() {
                         edge_guard_field.textChanged();
                         edge_guard_field.editingFinished();
                     }
@@ -150,7 +154,11 @@ Element {
                 textRole: "name"
                 valueRole: "name"
 
-                currentIndex: find(edge_frame.model.agent)
+                // Depend on count to find the name again when elements are added or removed
+                currentIndex: {
+                    count;
+                    return find(edge_frame.model.agent);
+                }
 
                 action: function(x) {
                     edge_frame.model.agent = x;
@@ -172,7 +180,11 @@ Element {
                 textRole: "name"
                 valueRole: "name"
 
-                currentIndex: find(edge_frame.model.action)
+                // Depend on count to find the name again when elements are added or removed
+                currentIndex: {
+                    count;
+                    return find(edge_frame.model.action);
+                }
 
                 action: function(x) {
                     edge_frame.model.action = x;
@@ -194,27 +206,5 @@ Element {
         }
 
     ]
-
-    Connections {
-        target: hgt_game
-        function onActionRemoved(name) {
-            if (model.action == name) {
-                model.action = "";
-            }
-        }
-        function onAgentRemoved(name) {
-            if (model.agent == name) {
-                model.agent = "";
-            }
-        }
-        function onLocationRemoved(name) {
-            if (model.source == name) {
-                model.source = "";
-            }
-            if (model.target == name) {
-                model.target = "";
-            }
-        }
-    }
 
 }

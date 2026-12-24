@@ -12,6 +12,8 @@ Image {
 
     required property bool enabled
     required property bool checked
+    // Whether clicking shows the game tree of the query
+    property bool clickable: true
 
     readonly property string state: enabled ? (checked ? "_true" : "_false") : ""
     readonly property url source_url: Qt.resolvedUrl("../" + icon_path + "checkbox" + state + ".png")
@@ -20,7 +22,7 @@ Image {
     fillMode: Image.PreserveAspectFit
 
     MouseArea {
-        enabled: parent.enabled
+        enabled: parent.enabled && parent.clickable
         anchors.fill: parent
         onClicked: {
             show_tree(index);

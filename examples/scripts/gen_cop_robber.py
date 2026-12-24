@@ -1,62 +1,96 @@
+"""Generate a cops-and-robber HGT instance on a star, cycle or comb graph.
 
+Usage:
+    python gen_cop_robber.py [--graph star|cycle|comb] [--nodes N] [--cops NODE ...]
+                             [--robber NODE] [--cop-speed V] [--robber-speed V]
+                             [--max-steps N] [--time-bound T] [--out FILE]
+
+Defaults: a cycle with 8 nodes, cop speed 2.5, robber speed 1, 15 steps, time bound 90.
+
+Graphs, with nodes numbered from 0:
+  - cycle: N nodes on a circle of radius 3.
+  - star:  N - 1 nodes on a circle of radius 3, all connected to the last node in the center.
+  - comb:  N / 2 pairs of nodes, each a tooth of length 3. The lower nodes are connected.
+
+By default there is one cop. The robber starts opposite to it on a cycle and on the last node
+of the other graphs.
+"""
+
+import argparse
 import json
+import math
 from collections import OrderedDict
+from pathlib import Path
 
 
-### Star Graph
-# GRAPH = "star"
-## 7 nodes
-# NODES = [(3, 0), (1.5, 2.598), (-1.5, 2.598), (-3, 0), (-1.5, -2.598), (1.5, -2.598), (0,0)]
-# CONNECTIONS = [(0, 6), (1, 6), (2, 6), (3, 6), (4, 6), (5, 6)]
-
-# 9 nodes
-# NODES = [(3, 0), (2.121, 2.121), (0, 3), (-2.121, 2.121), (-3, 0), (-2.121, -2.121), (0, -3), (2.121, -2.121), (0, 0)]
-# CONNECTIONS = [(0, 8), (1, 8), (2, 8), (3, 8), (4, 8), (5, 8), (6, 8)]
-
-# COPS_STARTING_NODES = [0, 1]
-# ROBBER_STARTING_NODES = len(NODES) - 1
-
-## Cycle Graph
-GRAPH = "cycle"
-# # 6 Nodes
-# NODES = [(3, 0), (1.5, 2.598), (-1.5, 2.598), (-3, 0), (-1.5, -2.598), (1.5, -2.598)]
-# CONNECTIONS = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)]
-
-# # ## 8 Nodes
-NODES = [(3, 0), (2.121, 2.121), (0, 3), (-2.121, 2.121), (-3, 0), (-2.121, -2.121), (0, -3), (2.121, -2.121)]
-CONNECTIONS = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 0)]
-
-COPS_STARTING_NODES = [0]
-ROBBER_STARTING_NODES = len(NODES) // 2
-
-### Comb Graph
-# GRAPH = "comb"
-## 6 Nodes
-# NODES = [(-3, 0), (-3, 3), (0, 0), (0, 3), (3, 0), (3, 3)]
-# CONNECTIONS = [(0, 1), (0, 2), (2, 3), (2, 4), (4, 5)]
-
-# 8 Nodes
-# NODES = [(-3, 0), (-3, 3), (0, 0), (0, 3), (3, 0), (3, 3), (6, 0), (6, 3)]
-# CONNECTIONS = [(0, 1), (0, 2), (2, 3), (2, 4), (4, 5), (4, 6), (6, 7)]
-
-## 10 Nodes
-# NODES = [(-3, 0), (-3, 3), (0, 0), (0, 3), (3, 0), (3, 3), (6, 0), (6, 3), (9, 0), (9, 3)]
-# CONNECTIONS = [(0, 1), (0, 2), (2, 3), (2, 4), (4, 5), (4, 6), (6, 7), (6, 8), (8, 9)]
-
-# COPS_STARTING_NODES = [1, 3]
-# ROBBER_STARTING_NODES = len(NODES) - 1
-
-COP_SPEED = 2.5
-ROBBER_SPEED = 1
-
-MAX_STEPS = 15
-TIME_BOUND = 90
+def number(value):
+    """Round to three digits and drop the fraction of integers."""
+    value = round(float(value), 3)
+    return int(value) if value.is_integer() else value
 
 
-file_name = f"examples/hgt/cop_robber/2cops_{GRAPH}_{len(NODES)}_spd_{COP_SPEED}_cops_robber.json"
+def circle(n):
+    return [(number(3 * math.cos(2 * math.pi * i / n)), number(3 * math.sin(2 * math.pi * i / n))) for i in range(n)]
+
+
+parser = argparse.ArgumentParser(description="Generate a cops-and-robber HGT instance.")
+parser.add_argument("--graph", choices=["star", "cycle", "comb"], default="cycle")
+parser.add_argument("--nodes", type=int, default=8, help="number of nodes (default: 8)")
+parser.add_argument("--cops", type=int, nargs="+", metavar="NODE", help="starting node of every cop")
+parser.add_argument("--robber", type=int, metavar="NODE", help="starting node of the robber")
+parser.add_argument("--cop-speed", type=float, default=2.5)
+parser.add_argument("--robber-speed", type=float, default=1)
+parser.add_argument("--max-steps", type=int, default=15)
+parser.add_argument("--time-bound", type=float, default=90)
+parser.add_argument("--out", help="output file (default: a file in examples/hgt/cop_robber named after the options)")
+args = parser.parse_args()
+
+GRAPH = args.graph
+n = args.nodes
+if GRAPH == "cycle":
+    if n < 3:
+        parser.error("a cycle needs at least 3 nodes")
+    NODES = circle(n)
+    CONNECTIONS = [(i, (i + 1) % n) for i in range(n)]
+    COPS_STARTING_NODES = [0]
+    ROBBER_STARTING_NODES = n // 2
+elif GRAPH == "star":
+    if n < 4:
+        parser.error("a star needs at least 4 nodes")
+    NODES = circle(n - 1) + [(0, 0)]
+    CONNECTIONS = [(i, n - 1) for i in range(n - 1)]
+    COPS_STARTING_NODES = [0]
+    ROBBER_STARTING_NODES = n - 1
+else:
+    if n < 6 or n % 2 == 1:
+        parser.error("a comb needs an even number of at least 6 nodes")
+    NODES = [(3 * (i // 2) - 3, 3 * (i % 2)) for i in range(n)]
+    CONNECTIONS = sorted([(i, i + 1) for i in range(0, n, 2)] + [(i, i + 2) for i in range(0, n - 2, 2)])
+    COPS_STARTING_NODES = [1]
+    ROBBER_STARTING_NODES = n - 1
+
+if args.cops is not None:
+    COPS_STARTING_NODES = args.cops
+if args.robber is not None:
+    ROBBER_STARTING_NODES = args.robber
+if not all(0 <= node < n for node in COPS_STARTING_NODES + [ROBBER_STARTING_NODES]):
+    parser.error(f"starting nodes must be between 0 and {n - 1}")
+if args.max_steps < 0 or not math.isfinite(args.time_bound) or args.time_bound < 0:
+    parser.error("step and time bounds must be finite and nonnegative")
+
+COP_SPEED = number(args.cop_speed)
+ROBBER_SPEED = number(args.robber_speed)
+if not all(math.isfinite(speed) and speed > 0 for speed in (COP_SPEED, ROBBER_SPEED)):
+    parser.error("speeds must be finite and positive after rounding to three decimal places")
+
+MAX_STEPS = args.max_steps
+TIME_BOUND = number(args.time_bound)
 
 # ---------------------------------------------------------------- agents and actions
 number_of_cops = len(COPS_STARTING_NODES)
+cops = "1cop" if number_of_cops == 1 else f"{number_of_cops}cops"
+examples = Path(__file__).resolve().parent.parent / "hgt" / "cop_robber"
+file_name = Path(args.out) if args.out else examples / f"{cops}_{GRAPH}_{n}_spd_{COP_SPEED}_cops_robber.json"
 agents = [{"name": f"cop_{i}"} for i in range(number_of_cops)] 
 agents.append({"name": "robber"})
 
@@ -160,9 +194,9 @@ cops_names = ", ".join([f"cop_{i}" for i in range(number_of_cops)])
 robber_caught = " || ".join([f"(cop_{i}_x == robber_x && cop_{i}_y == robber_y)" for i in range(number_of_cops)])
 
 queries = [
-    # Can Cinderella keep every pocket within capacity for the whole (bounded) game?
+    # Can the cops catch the robber?
     {"formula": f"<<{cops_names}>> F ({robber_caught})"},
-    # Dual view: can the Stepmother force some pocket to overflow?
+    # Dual view: can the robber escape for the whole (bounded) game?
     {"formula": f"<<robber>> G ! ({robber_caught})"},
 ]
 
@@ -170,7 +204,7 @@ queries = [
 termination = {
     "max_steps": str(MAX_STEPS),
     "time_bound": str(TIME_BOUND),
-    "state_formula": robber_caught,   # a pocket overflowed: the Stepmother has won
+    "state_formula": robber_caught,   # the cops have won
 }
 
 
@@ -196,7 +230,7 @@ with open(file_name, "w") as f:
 
 print("wrote", file_name)
 print("variables:", len(variables), "\n", 
-      "agents:", 2, "\n", 
+      "agents:", len(agents), "\n",
       "actions:", len(actions), "\n", 
       "triggers:", len(triggers), "\n", 
       "edges:", len(edges), "\n", 

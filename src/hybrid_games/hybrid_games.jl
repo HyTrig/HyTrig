@@ -1,25 +1,21 @@
 """
-TODO: document this file by filling out the form below
+    hybrid_games.jl
 
-    File Name
-    
-File description.
+The module of hybrid games: expressions, constraints and the two kinds of games, Hybrid
+Games with Triggers (HGT) and Polynomial Hybrid Games (PHG).
 
 # Types:
-- `MyType`: Description of MyType.
+- `Location`, `Edge`, `Game`, `State`: Abstract types that the HGT types implement.
 
 # Constants:
-- `my_constant::Int`: Description of my_constant.
-
-# Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+- `Agent`, `Action`: Types of agent and action names.
+- `Decision`: Type of an agent together with the action that it takes.
+- `Assignment`: Type of maps from variables to expressions, used by flows and jumps.
+- `Valuation`: Type of maps from variables to their values.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 module HybridGames
@@ -33,28 +29,30 @@ export Location, Edge, Game, State
 include("expression.jl")
 include("constraint.jl")
 
-# TODO: add constant documentation
+"The name of an agent."
 const Agent = Symbol
-# TODO: add constant documentation
+"The name of an action."
 const Action = Symbol
-# TODO: add constant documentation
+"Expressions for some variables: the derivatives of a flow or the new values of a jump."
 const Assignment = OrderedDict{Variable, ExprLike}
+"The values of all variables."
 const Valuation = OrderedDict{Variable, Float64}
+"An agent and the action that it takes."
 const Decision = Pair{Agent, Action}
 
 include("evaluation.jl")
 
-#abstract type for locations in games
+"Abstract type of the locations of a game."
 abstract type Location end
-# abstract type for edges in games
+"Abstract type of the edges of a game."
 abstract type Edge end
-# abstract type for games
+"Abstract type of all games."
 abstract type Game end
-# abstract type for states in games
+"Abstract type of the states of a game."
 abstract type State end
 
 include("helper_functions.jl")
 include("hgt/hgt.jl")
-include("mhg/mhg.jl")
+include("phg/phg.jl")
 
 end

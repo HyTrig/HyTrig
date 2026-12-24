@@ -18,7 +18,7 @@ module FormulaParser
 include("tokenizer/tokenizer.jl")
 using .Tokenizer
 import .Tokenizer: to_string
-export Bindings, TokenizeError
+export Bindings, TokenizeError, is_name
 
 export parse_formula
 
@@ -64,103 +64,102 @@ function _parse_tokens(tokens::Vector{Token}, level::ParseLevel = strategy)::Uni
     return parsed_tokens[1]
 end
 
+# Largest number of tokens on the right of a token that a grammar rule or `_binds_operands` looks at
+const GRAMMAR_REACH = 5
+
+# The partially parsed tokens. `parsed` is a stack that contains everything before `next`.
+mutable struct ParseState
+    parsed::ParseVector
+    tokens::ParseVector
+    next::Int
+end
+
+# token at position i, counted from the bottom of the stack, or nothing if there is none
+function _token_at(parse_state::ParseState, i::Int)::Union{Token, ASTNode, Nothing}
+    i < 1 && return nothing
+    i <= length(parse_state.parsed) && return parse_state.parsed[i]
+    return get(parse_state.tokens, parse_state.next + i - length(parse_state.parsed) - 1, nothing)
+end
+
+# Apply all rules of the grammar until none matches. A rule can only match after one of the tokens it
+# looks at has changed, so it is sufficient to try the tokens close to the top of the stack.
 function _parse_grammar(tokens::ParseVector, grammar::Grammar)::ParseVector
-    parsed_tokens::ParseVector = ParseVector(undef, 0)
-    parsed::Bool = false
-    skips::Int = 0
-    for i in eachindex(tokens)
-        # skip tokens that have been consumed by a grammar rule
-        if skips > 0
-            skips -= 1
-            continue
-        end
-
-        # check if grammar rules can be applied to token
-        if haskey(grammar, typeof(tokens[i])) && !parsed
-            consumable_tokens::Dict{Int, GrammarRule} = _get_consumable_tokens(i, tokens, grammar)
-            if haskey(consumable_tokens, i) && _is_strongest_operator(typeof(tokens[i]), i, sort(collect(keys(consumable_tokens))), tokens)
-                rule::GrammarRule = get(consumable_tokens, i , nothing)
-                left_tokens::ParseVector = parsed_tokens[(end - length(rule.left_tokens) + 1):end]
-                parsed_tokens = parsed_tokens[1:(end - length(rule.left_tokens))]
-                right_tokens::ParseVector = tokens[(i + 1):(i + length(rule.right_tokens))]
-
-                push!(parsed_tokens, rule.parse(left_tokens, tokens[i], right_tokens))
-                skips += length(rule.right_tokens)
-                parsed = true
-            else
-                push!(parsed_tokens, tokens[i])
-            end
-        else
-            push!(parsed_tokens, tokens[i])
+    parse_state = ParseState(ParseVector(undef, 0), tokens, 1)
+    while parse_state.next <= length(tokens)
+        push!(parse_state.parsed, tokens[parse_state.next])
+        parse_state.next += 1
+        while _reduce_top!(parse_state, grammar)
         end
     end
-
-    if parsed
-        return _parse_grammar(parsed_tokens, grammar)
-    end
-    return parsed_tokens
+    return parse_state.parsed
 end
 
-function _get_consumable_tokens(current_index::Int, tokens::ParseVector, grammar::Grammar)::Dict{Int, GrammarRule}
-    first_rule::GrammarRule = GrammarRule([], [], get)
-    for rule in get(grammar, typeof(tokens[current_index]), [])
-        if _match_grammar_rule(rule, ParseVector(tokens[begin:(current_index - 1)]), ParseVector(tokens[(current_index + 1):end]))
-            first_rule = rule
-            break
-        end 
-    end
-    consumable_tokens::Dict{Int, GrammarRule} = Dict([])
-    for i in eachindex(tokens)
-        for rule in get(grammar, typeof(tokens[i]), [])
-            if rule == first_rule && _match_grammar_rule(rule, ParseVector(tokens[begin:(i - 1)]), ParseVector(tokens[(i + 1):end]))
-                consumable_tokens[i] = rule
-                break
-            end
-        end
-    end
-    return consumable_tokens
-end
-
-function _match_grammar_rule(rule::GrammarRule, left_tokens::ParseVector, right_tokens::ParseVector)::Bool
-    if length(rule.left_tokens) > length(left_tokens) || length(rule.right_tokens) > length(right_tokens)
-        return false
-    end
-    return _match_tokens(rule.left_tokens, left_tokens[(end - length(rule.left_tokens) + 1):end]) && _match_tokens(rule.right_tokens, right_tokens[1:length(rule.right_tokens)])
-end
-
-function _match_tokens(rule::Vector{Union{Token, Type}}, tokens::ParseVector)::Bool
-    if length(rule) != length(tokens)
-        throw(ArgumentError("Argument counts not matching."))
-    end
-
-
-    for i in eachindex(rule)
-        if rule[i] isa Token && tokens[i] != rule[i]
-            return false
-        elseif rule[i] isa Type && !(tokens[i] isa rule[i])
-            return false
-        end
-    end
-    return true
-end
-
-function _is_strongest_operator(type::Type, i::Int, indexes::Vector{Int}, tokens::ParseVector)::Bool
-    if length(indexes) == 0
-        throw(ArgumentError("Index vector cannot be empty."))
-    end
-    strongest_index::Int = -1
-    highest_strength::Int = -1
-    if !haskey(operator_type_to_strength, type)
+# apply one rule of the grammar close to the top of the stack, if one matches
+function _reduce_top!(parse_state::ParseState, grammar::Grammar)::Bool
+    top::Int = length(parse_state.parsed)
+    for i in max(1, top - GRAMMAR_REACH):top
+        rule::Union{GrammarRule, Nothing} = _find_grammar_rule(i, parse_state, grammar)
+        isnothing(rule) && continue
+        first_token::Int, last_token::Int = i - length(rule.left_tokens), i + length(rule.right_tokens)
+        left_tokens::ParseVector = [_token_at(parse_state, k) for k in first_token:(i - 1)]
+        right_tokens::ParseVector = [_token_at(parse_state, k) for k in (i + 1):last_token]
+        node::ASTNode = rule.parse(left_tokens, _token_at(parse_state, i), right_tokens)
+        remaining::ParseVector = parse_state.parsed[(last_token + 1):end]
+        parse_state.next += max(0, last_token - top)
+        resize!(parse_state.parsed, first_token - 1)
+        push!(parse_state.parsed, node)
+        append!(parse_state.parsed, remaining)
         return true
     end
-    binding_strengths::Dict{String, Int} = get(operator_type_to_strength, type, Dict([]))
-    for index in indexes
-        if get(binding_strengths, tokens[index].type, -1) > highest_strength
-            strongest_index = index
-            highest_strength = get(binding_strengths, tokens[index].type, -1)
+    return false
+end
+
+# first grammar rule that matches the tokens around position i and may be applied
+function _find_grammar_rule(i::Int, parse_state::ParseState, grammar::Grammar)::Union{GrammarRule, Nothing}
+    for rule in get(grammar, typeof(_token_at(parse_state, i)), GrammarRule[])
+        if _match_grammar_rule(rule, i, parse_state)
+            return _binds_operands(rule, i, parse_state) ? rule : nothing
         end
     end
-    return strongest_index == i
+    return nothing
+end
+
+function _match_grammar_rule(rule::GrammarRule, i::Int, parse_state::ParseState)::Bool
+    start::Int = i - length(rule.left_tokens) - 1
+    return all(k -> _matches(rule.left_tokens[k], _token_at(parse_state, start + k)), eachindex(rule.left_tokens)) &&
+        all(k -> _matches(rule.right_tokens[k], _token_at(parse_state, i + k)), eachindex(rule.right_tokens))
+end
+
+_matches(expected::Token, token)::Bool = token == expected
+_matches(expected::Type, token)::Bool = token isa expected
+
+# An operator has to wait while a neighboring operator binds one of its operands more tightly,
+# even if that neighbor cannot be parsed yet, e.g. '+' in a + b * (c + d). Operators of equal
+# strength associate to the left, except for implications.
+function _binds_operands(rule::GrammarRule, i::Int, parse_state::ParseState)::Bool
+    token::Union{Token, ASTNode} = _token_at(parse_state, i)
+    if !haskey(operator_type_to_strength, typeof(token))
+        return true
+    end
+    strengths::Dict{String, Int} = operator_type_to_strength[typeof(token)]
+    right::Int = _neighbor_strength(i + 2, parse_state, strengths)
+    if isempty(rule.left_tokens)
+        # A sign is weaker than a power. After an operand it is a subtraction.
+        left_token = _token_at(parse_state, i - 1)
+        return !(left_token isa ASTNode) && left_token != SeparatorToken(")") && right <= sign_strength
+    end
+    strength::Int = strengths[token.type]
+    left::Int = _neighbor_strength(i - 2, parse_state, strengths)
+    return token.type in right_associative ? left <= strength && right < strength : left < strength && right <= strength
+end
+
+# binding strength of the token at position i, or -1 if it is not an operator of the same kind
+function _neighbor_strength(i::Int, parse_state::ParseState, strengths::Dict{String, Int})::Int
+    token = _token_at(parse_state, i)
+    if get(operator_type_to_strength, typeof(token), nothing) !== strengths
+        return -1
+    end
+    return strengths[token.type]
 end
 
 function _get_token_string(tokens::ParseVector)::String

@@ -19,7 +19,7 @@ Element {
     remove: function() {
         var name = model.name;
         hgt_models.agents.removeRow(index);
-        agentRemoved(model.name);
+        hgt_game.removed("agent", name);
     }
 
     elementContent: [
@@ -45,13 +45,16 @@ Element {
                 text: qsTr(model.name)
                 default_text: qsTr("Enter agent name")
                 error_text: qsTr("Invalid agent name")
-                condition_error_text: qsTr("Name already in use")
+                condition_error_text: qsTr("Name already in use or reserved")
 
                 regex: /^[A-Za-z]\w*$/
 
                 action: function(x) {
-                    model.name = x;
-                    agentRenamed(index, x);
+                    var old_name = model.name;
+                    if (x != old_name) {
+                        model.name = x;
+                        hgt_game.renamed("agent", old_name, x);
+                    }
                 }
                 condition: function(x) {
                     return x == model.name || Julia.hgt_name_available(x);

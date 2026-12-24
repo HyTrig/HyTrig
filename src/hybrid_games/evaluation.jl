@@ -1,33 +1,36 @@
 """
-TODO: document this file by filling out the form below
+    evaluation.jl
 
-    File Name
-    
-File description.
-
-# Types:
-- `MyType`: Description of MyType.
-
-# Constants:
-- `my_constant::Int`: Description of my_constant.
+Evaluation of expressions and constraints under a valuation, by walking the syntax tree.
+`helper_functions.jl` compiles expressions and constraints that are evaluated often.
 
 # Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+- `evaluate(expr::ExprLike, valuation::Valuation)::Real`: The value of an expression.
+- `evaluate(constraint::Constraint, valuation::Valuation)::Bool`: The truth value of a constraint.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 export evaluate
 
+# Check intermediate results as well, so min(1, 1/0) cannot hide an undefined operation.
+@inline function _finite(value, expr)
+    value isa AbstractFloat && !isfinite(value) &&
+        throw(DomainError(value, "undefined arithmetic in $(expression_to_string(expr))"))
+    return value
+end
 
-# TODO: add function documentation
+@inline _difference(left, right) = round4(left - right)
+
+"""
+    evaluate(expr::ExprLike, valuation::Valuation)::Real
+
+The value of an expression. Every variable in it needs a value in `valuation`.
+"""
 function evaluate(expr::ExprLike, valuation::Valuation)::Real
-    @match expr begin
+    result = @match expr begin
         Const(value) => value
         Var(name) => valuation[name]
         Neg(expr1) => -1 * evaluate(expr1, valuation)
@@ -45,18 +48,24 @@ function evaluate(expr::ExprLike, valuation::Valuation)::Real
         Min(left, right) => min(evaluate(left, valuation), evaluate(right, valuation))
         Max(left, right) => max(evaluate(left, valuation), evaluate(right, valuation))
     end
+    return _finite(result, expr)
 end
 
-# TODO: add function documentation
+"""
+    evaluate(constraint::Constraint, valuation::Valuation)::Bool
+
+Whether a constraint holds. Comparisons round the difference to four decimal places, so
+that the numerical error of the flows does not decide them.
+"""
 function evaluate(constraint::Constraint, valuation::Valuation)::Bool
     @match constraint begin
         Truth(value) => value
-        Less(left, right) => round4(evaluate(left, valuation)) < round4(evaluate(right, valuation))
-        LeQ(left, right) => round4(evaluate(left, valuation)) <= round4(evaluate(right, valuation))
-        Greater(left, right) => round4(evaluate(left, valuation)) > round4(evaluate(right, valuation))
-        GeQ(left, right) => round4(evaluate(left, valuation)) >= round4(evaluate(right, valuation))
-        Equal(left, right) => round4(evaluate(left, valuation)) == round4(evaluate(right, valuation))
-        NotEqual(left, right) => round4(evaluate(left, valuation)) != round4(evaluate(right, valuation))
+        Less(left, right) => _difference(evaluate(left, valuation), evaluate(right, valuation)) < 0
+        LeQ(left, right) => _difference(evaluate(left, valuation), evaluate(right, valuation)) <= 0
+        Greater(left, right) => _difference(evaluate(left, valuation), evaluate(right, valuation)) > 0
+        GeQ(left, right) => _difference(evaluate(left, valuation), evaluate(right, valuation)) >= 0
+        Equal(left, right) => _difference(evaluate(left, valuation), evaluate(right, valuation)) == 0
+        NotEqual(left, right) => _difference(evaluate(left, valuation), evaluate(right, valuation)) != 0
         And(left, right) => evaluate(left, valuation) && evaluate(right, valuation)
         Or(left, right) => evaluate(left, valuation) || evaluate(right, valuation)
         Not(c) => !evaluate(c, valuation)

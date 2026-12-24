@@ -18,5 +18,6 @@ Used to access data in QML with `data()`.
 """
 roles::JuliaPropertyMap = JuliaPropertyMap()
 
+include("gui_functions.jl")
 include("hgt/hgt_gui.jl")
-include("mhg/mhg_gui.jl")
+include("phg/phg_gui.jl")

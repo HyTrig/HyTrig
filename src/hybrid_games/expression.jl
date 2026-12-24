@@ -1,138 +1,170 @@
 """
-TODO: document this file by filling out the form below
+    expression.jl
 
-    File Name
-    
-File description.
+Arithmetic expressions over the variables of a game, as syntax trees.
 
 # Types:
-- `MyType`: Description of MyType.
+- `ExprLike`: Abstract type of all expressions.
+- `Const`, `Var`: Numbers and variables.
+- `Neg`, `Add`, `Mul`, `Sub`, `Div`, `Expon`, `Modulo`: Arithmetic operators.
+- `Abs`, `Sin`, `CoSin`, `Tan`, `CoTan`, `Min`, `Max`: Functions.
 
 # Constants:
-- `my_constant::Int`: Description of my_constant.
+- `Variable`: Type of variable names.
 
 # Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+- `expression_to_string(expr::ExprLike)::String`: Pretty-print an expression.
+- `get_all_variables(expr::ExprLike)::Set{Variable}`: The variables of an expression.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 export Variable
 export ExprLike, Const, Var, Neg, Add, Mul, Sub, Div, Expon, Modulo, Abs, Sin, CoSin, Tan, CoTan, Min, Max
-export expression_to_string, is_constant, is_linear, get_all_variables
+export expression_to_string, get_all_variables
 
-# TODO: add constant documentation
+"The name of a variable."
 const Variable = Symbol
 
-# abstract type for expressions
+"Abstract type of all arithmetic expressions."
 abstract type ExprLike end
 
-# TODO: add type documentation
+"""
+    Const(value::Real)
+
+A numeric constant. Rational values stay exact, as required by PHG. All other
+values are stored as `Float64`, as used by HGT.
+"""
 struct Const <: ExprLike
-    value::Float64
+    value::Union{Float64, Rational{BigInt}}
+
+    Const(value::Rational) = new(Rational{BigInt}(value))
+    Const(value::Real) = new(Float64(value))
 end
 
-# TODO: add type documentation
+# The parser does not read exponents such as in `1.0e6`.
+function _constant_to_string(value::Float64)::String
+    text = string(value)
+    parts = match(r"^(-?)(\d)\.(\d+)e(-?\d+)$", text)
+    isnothing(parts) && return text
+    sign, first, rest, exponent = parts
+    shift = Base.parse(Int, exponent)
+    shift < 0 && return "$(sign)0.$("0"^(-shift - 1))$first$rest"
+    digits = rpad(rest, shift + 1, '0')
+    return "$sign$first$(digits[1:shift]).$(digits[(shift + 1):end])"
+end
+
+_constant_to_string(value::Rational) = isone(denominator(value)) ? string(numerator(value)) : "$(numerator(value))/$(denominator(value))"
+
+"A variable."
 struct Var <: ExprLike
     name::Variable
 end
 
-# TODO: add type documentation
+"The negation `-expr`."
 struct Neg <: ExprLike
     expr::ExprLike
 end
 
-# TODO: add type documentation
+"The sum `left + right`."
 struct Add <: ExprLike
     left::ExprLike
     right::ExprLike
 end
 
-# TODO: add type documentation
+"The product `left * right`."
 struct Mul <: ExprLike
     left::ExprLike
     right::ExprLike
 end
 
-# TODO: add type documentation
+"The difference `left - right`."
 struct Sub <: ExprLike
     left::ExprLike
     right::ExprLike
 end
 
-# TODO: add type documentation
+"The quotient `left / right`."
 struct Div <: ExprLike
     left::ExprLike
     right::ExprLike
 end
 
-# TODO: add type documentation
+"The power `base ^ power`."
 struct Expon <: ExprLike
     base::ExprLike
     power::ExprLike
 end
 
-# TODO: add type documentation
+"The remainder `left % right`. It has the sign of `left`."
 struct Modulo <: ExprLike
     left::ExprLike
     right::ExprLike
 end
 
-# TODO: add type documentation
+"The absolute value `abs(expr)`."
 struct Abs <: ExprLike
     expr::ExprLike
 end
 
-# TODO: add type documentation
+"The sine `sin(base)`, in radians."
 struct Sin <: ExprLike
     base::ExprLike
 end
 
-# TODO: add type documentation
+"The cosine `cos(base)`, in radians."
 struct CoSin <: ExprLike
     base::ExprLike
 end
 
-# TODO: add type documentation
+"The tangent `tan(base)`, in radians."
 struct Tan <: ExprLike
     base::ExprLike
 end
 
-# TODO: add type documentation
+"The cotangent `cot(base)`, in radians."
 struct CoTan <: ExprLike
     base::ExprLike
 end
 
-# TODO: add type documentation
+"The minimum `min(left, right)`."
 struct Min <: ExprLike
     left::ExprLike
     right::ExprLike
 end
 
-# TODO: add type documentation
+"The maximum `max(left, right)`."
 struct Max <: ExprLike
     left::ExprLike
     right::ExprLike
 end
 
-# TODO: add function documentation
+# A sign or a fraction in front of `^` needs parentheses, because `-x ^ 2` is `-(x ^ 2)`.
+function _base_to_string(base::ExprLike)::String
+    text = expression_to_string(base)
+    signed = base isa Neg || (base isa Const && (base.value < 0 || occursin('/', text)))
+    return signed ? "($text)" : text
+end
+
+"""
+    expression_to_string(expr::ExprLike)::String
+
+Pretty-print an expression in the syntax that the parser reads.
+"""
 function expression_to_string(expr::ExprLike)::String
     @match expr begin
-        Const(value) => "$value"
+        Const(value) => _constant_to_string(value)
         Var(name) => String(name)
         Neg(expr1) => "-$(expression_to_string(expr1))"
         Add(left, right) => "($(expression_to_string(left)) + $(expression_to_string(right)))"
         Mul(left, right) => "($(expression_to_string(left)) * $(expression_to_string(right)))"
         Sub(left, right) => "($(expression_to_string(left)) - $(expression_to_string(right)))"
         Div(left, right) => "($(expression_to_string(left)) / $(expression_to_string(right)))"
-        Expon(base, power) => "($(expression_to_string(base)) ^ $(expression_to_string(power)))"
+        Expon(base, power) => "($(_base_to_string(base)) ^ $(expression_to_string(power)))"
         Modulo(left, right) => "($(expression_to_string(left)) % $(expression_to_string(right)))"
-        Abs(expr) => "|$(expression_to_string(expr))|"
+        Abs(expr) => "abs($(expression_to_string(expr)))"
         Sin(base) => "sin($(expression_to_string(base)))"
         CoSin(base) => "cos($(expression_to_string(base)))"
         Tan(base) => "tan($(expression_to_string(base)))"
@@ -142,46 +174,15 @@ function expression_to_string(expr::ExprLike)::String
     end
 end
 
-# TODO: add function documentation
-function is_constant(expr::ExprLike)::Bool
-    @match expr begin
-        Const(_) => true
-        Var(_) => false
-        Neg(expr1) => is_constant(expr1)
-        Add(left, right) => is_constant(left) && is_constant(right)
-        Mul(left, right) => is_constant(left) && is_constant(right)
-        Sub(left, right) => is_constant(left) && is_constant(right)
-        Div(left, right) => is_constant(left) && is_constant(right)
-        Expon(base, power) => is_constant(base) && is_constant(power)
-        Modulo(left, right) => is_constant(left) && is_constant(right)
-        Abs(base) => is_constant(base)
-        Sin(base) => is_constant(base)
-        CoSin(base) => is_constant(base)
-        Tan(base) => is_constant(base)
-        CoTan(base) => is_constant(base)
-        Min(left, right) => is_constant(left) && is_constant(right)
-        Max(left, right) => is_constant(left) && is_constant(right)
-    end
-end
+"""
+    get_all_variables(expr::ExprLike)::Set{Variable}
 
-# TODO: add function documentation
-function is_linear(expr::ExprLike)::Bool
+The variables that occur in an expression.
+"""
+function get_all_variables(expr::ExprLike)::Set{Variable}
     @match expr begin
-        Const(_) => true
-        Var(_) => true
-        Neg(expr1) => is_linear(expr1)
-        Add(left, right) => is_linear(left) && is_linear(right)
-        Sub(left, right) => is_linear(left) && is_linear(right)
-        Mul(left, right) => (is_constant(left) || is_constant(right)) && (is_linear(left) || is_linear(right))
-        Div(left, right) => is_linear(left) && is_constant(right) && (is_linear(left) || is_linear(right))
-        Expon(base, power) => is_linear(base) && is_constant(power)
-        Modulo(left, right) => is_linear(left) && is_constant(right) && (is_linear(left) || is_linear(right))
-        Abs(base) => is_constant(base)
-        Sin(base) => is_constant(base)
-        CoSin(base) => is_constant(base)
-        Tan(base) => is_constant(base)
-        CoTan(base) => is_constant(base)
-        Min(left, right) => is_linear(left) && is_linear(right)
-        Max(left, right) => is_linear(left) && is_linear(right)
+        Const(_) => Set{Variable}()
+        Var(name) => Set{Variable}([name])
+        _ => mapreduce(field -> get_all_variables(getfield(expr, field)), union, fieldnames(typeof(expr)))
     end
 end

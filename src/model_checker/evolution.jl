@@ -1,25 +1,15 @@
 """
-TODO: document this file by filling out the form below
+    evolution.jl
 
-    File Name
-    
-File description.
-
-# Types:
-- `MyType`: Description of MyType.
-
-# Constants:
-- `my_constant::Int`: Description of my_constant.
+The two ways in which the variables of a Hybrid Game with Triggers change: flows and
+jumps.
 
 # Functions:
-- `foo(x::String)::Bool`: Do foo.
-
-# Global variables:
-- `my_global_variable::Int`: Description of my_global_variable.
+- `discrete_evolution(valuation::Valuation, jump::Assignment)::Valuation`: Carry out a jump.
 
 # Authors:
-- Author 1
-- Author 2
+- Moritz Maas
+- Qais Hamarneh
 """
 
 # Shared ODE right-hand side for a flow whose variable derivatives have been
@@ -35,9 +25,13 @@ function _flow_rhs!(du, u, p, t)
     return nothing
 end
 
-# TODO: add function documentation
-function discrete_evolution(valuation::Valuation, 
-                            jump::Assignment)::Valuation
+"""
+    discrete_evolution(valuation::Valuation, jump::Assignment)::Valuation
+
+The values after `jump`. The assignments are carried out one after the other, so that a
+later one sees the new values of the earlier ones.
+"""
+function discrete_evolution(valuation::Valuation, jump::Assignment)::Valuation
     new_valuation::Valuation = copy(valuation)
     for (var, expr) in jump
         new_valuation[var] = evaluate(expr, new_valuation)
